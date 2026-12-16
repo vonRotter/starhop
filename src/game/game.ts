@@ -130,6 +130,8 @@ export class Game {
   private readonly envs = new Map<string, THREE.Texture>();
   /** What is being scanned right now (the camera steps aside for it). */
   private scanAim: THREE.Vector3 | null = null;
+  /** Whether you were near each helper last frame, and how long they keep waving. */
+  private readonly npcWave = new Map<string, { near: boolean; t: number }>();
   private readonly lastAim = new THREE.Vector3();
   private readonly aimVec = new THREE.Vector3();
   private shoulder = 0;
@@ -1389,6 +1391,7 @@ export class Game {
     const hs = Math.hypot(p.vx, p.vz);
     if (hs > 0.5) this.bean.face(p.vx, p.vz);
     this.bean.group.position.copy(p.pos);
+    this.bean.scanning = !!this.scanAim;
     this.bean.update(dt, clamp(hs / 6, 0, 1.4), p.onGround, p.vy, p.jetting);
     this.hud.jet(s.jetpack && (p.jetFuel < 0.999 || p.jetting), p.jetFuel);
 
@@ -1396,9 +1399,16 @@ export class Game {
     this.checkPlaces();
     this.updateAirMeter(dt);
 
-    // Pip and Bolt turn to watch you
+    // Pip and Bolt turn to watch you, and wave when you come close
     for (const n of surf.npcs) {
       n.bean.face(p.pos.x - n.pos.x, p.pos.z - n.pos.z);
+      const w = this.npcWave.get(n.id) ?? { near: false, t: 0 };
+      const near = Math.hypot(p.pos.x - n.pos.x, p.pos.z - n.pos.z) < 8;
+      if (near && !w.near) w.t = 2.2;
+      w.near = near;
+      w.t -= dt;
+      this.npcWave.set(n.id, w);
+      n.bean.wave = w.t > 0;
       if (n.id === 'pip') n.bean.update(dt, 0, true, 0);
       n.bean.pivot.position.y = Math.abs(Math.sin(this.time * 2 + (n.id === 'pip' ? 0 : 1))) * 0.05;
     }

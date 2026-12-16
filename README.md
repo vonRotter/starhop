@@ -55,6 +55,14 @@ all, all quests) and your gear. **Options** (title or pause menu): invert up/dow
 speed, graphics (high, medium, low; see **Look**) and music. Each area has its own little
 synthesized music loop.
 
+**Characters and creatures.** The astronaut, Pip, and Bolt are Couch beans with jointed arms and
+legs: the astronaut in a suit (belly unit with lights, rounded backpack with two air tanks), Pip
+and Bolt in work clothes. Arms swing against the legs when walking, spread in a jump, and tuck
+under the jetpack; the astronaut raises a scanner while scanning, and Pip and Bolt wave when you
+come close. The twelve species are built from turned shapes, tubes and joints (the crab's legs and
+snapping pincers, the jellyfish's wavy tentacles, the butterfly's patterned wings). The still parts
+of each model are merged per material, so a creature costs about 10 to 35 draw calls.
+
 **Look.** Surfaces are physically based with a soft rim light in the sky's colour. The ground is
 mottled at three scales from a baked tiling noise texture (fading with distance), with dry streaks
 on Bloom, wind ripples on Dune, speckles on Pebble, and twinkling glints in Frost's snow. Bloom has
