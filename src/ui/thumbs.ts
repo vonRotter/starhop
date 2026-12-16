@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { makeCreature, makeGear, makeProbe, makeResource } from '../game/models';
+import { Bean, makeCreature, makeGear, makeProbe, makeResource } from '../game/models';
+import { COLORS } from '../core/palette';
 import { SPECIES } from '../game/planets';
 
 // Little pictures for the discovery log: each creature, plant and resource model is rendered once
@@ -68,5 +69,59 @@ export function thumbnails(renderer: THREE.WebGLRenderer): Record<string, string
     rt.dispose();
   }
   cache = out;
+  return out;
+}
+
+let faces: Record<'pip' | 'bolt', string> | null = null;
+
+/** Dialog portraits: Pip and Bolt from the waist up, waving, rendered once from their models. */
+export function portraits(renderer: THREE.WebGLRenderer): Record<'pip' | 'bolt', string> {
+  if (faces) return faces;
+  const N = 220;
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a80c0, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
+  sun.position.set(2, 4, 5);
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0xbfd8ff, 1.4);
+  rim.position.set(-3, 2, -3);
+  scene.add(rim);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
+  cam.position.set(0.55, 1.25, 3.1);
+  cam.lookAt(0, 0.92, 0);
+  const rt = new THREE.WebGLRenderTarget(N, N, { samples: 4 });
+  rt.texture.colorSpace = THREE.SRGBColorSpace;
+  const px = new Uint8Array(N * N * 4);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = N;
+  const g2 = canvas.getContext('2d')!;
+  const img = g2.createImageData(N, N);
+  const prevTarget = renderer.getRenderTarget();
+  const prevClear = renderer.getClearColor(new THREE.Color());
+  const prevAlpha = renderer.getClearAlpha();
+  const out = { pip: '', bolt: '' };
+  renderer.setClearColor(0x000000, 0);
+  try {
+    for (const id of ['pip', 'bolt'] as const) {
+      const b = id === 'pip' ? new Bean(COLORS.tangerine, { cap: true }) : new Bean(COLORS.mint, { hat: 'welder' });
+      b.wave = true;
+      b.yaw = b.targetYaw = 0.25;
+      for (let i = 0; i < 40; i++) b.update(1 / 60, 0, true, 0);
+      scene.add(b.group);
+      renderer.setRenderTarget(rt);
+      renderer.clear();
+      renderer.render(scene, cam);
+      renderer.readRenderTargetPixels(rt, 0, 0, N, N, px);
+      for (let y = 0; y < N; y++) img.data.set(px.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4);
+      g2.putImageData(img, 0, 0);
+      out[id] = canvas.toDataURL('image/png');
+      scene.remove(b.group);
+    }
+  } finally {
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(prevClear, prevAlpha);
+    rt.dispose();
+  }
+  faces = out;
   return out;
 }

@@ -9,7 +9,7 @@ import { COLORS, RIM, liteSwap } from '../core/palette';
 import { say, setVoice, stopVoice, voiceOn } from '../core/voice';
 import { Hud, keyCap, RES_ICON, type Marker } from '../ui/hud';
 import { itemName, renderCraft, renderLog, type LogTab } from '../ui/menus';
-import { thumbnails } from '../ui/thumbs';
+import { portraits, thumbnails } from '../ui/thumbs';
 import { Bean, CHAR_HEIGHT } from './models';
 import { HOSTILE, PLANETS, SPECIES, STORM_RADIUS, SUN_RADIUS, planetById, type PlanetDef, type PlanetId, type ResourceId } from './planets';
 import { PLACES, hushStone, placesOn, type PlaceRt } from './places';
@@ -510,6 +510,12 @@ export class Game {
   private dialog(text: string, extra: string, buttons: { label: string; action: () => void }[], npc: NpcId = 'pip'): void {
     $('dlg-who').textContent = t(`${npc}Name`);
     $('dialog').classList.toggle('bolt', npc === 'bolt');
+    const pic = portraits(this.renderer)[npc];
+    const portrait = document.querySelector<HTMLElement>('#dialog .portrait');
+    if (portrait && pic) {
+      portrait.style.backgroundImage = `url(${pic})`;
+      portrait.classList.add('pic');
+    }
     $('dlg-text').textContent = text;
     $('dlg-extra').innerHTML = extra;
     const box = $('dlg-buttons');
