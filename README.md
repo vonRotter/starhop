@@ -3,8 +3,8 @@
 A small, bright space adventure for children: fly a toon spaceship between a handful of
 planets, land, hop out as a bean astronaut, scan creatures and plants, collect crystals, ice and
 star fruit, and help Pip at the outpost with a few quests. Think a very small *No Man's Sky* with
-the flight feel of [Tachyon](https://github.com/vonRotter/tachyon) and the look of
-[Couch Party Island](https://vonrotter.github.io/couch/). Little reading, English and Norwegian
+the flight feel of [Tachyon](https://github.com/vonRotter/tachyon) and Couch Party Island's
+bright palette, drawn with a fuller look than Couch (see **Look** below). Little reading, English and Norwegian
 (bokmål), optional read-aloud.
 
 Live build: **https://vonrotter.github.io/starhop/** (GitHub Actions deploys `dist` on every push
@@ -52,8 +52,20 @@ page.
 The quest log (J / View) has the quests, a discovery log with pictures of every creature, plant
 and resource (unknown ones as shadows), a planet page with three stars each (scan all, collect
 all, all quests) and your gear. **Options** (title or pause menu): invert up/down, mouse and stick
-speed, graphics (high, medium, low: no shadows and a lower resolution) and music. Each area has
-its own little synthesized music loop.
+speed, graphics (high, medium, low; see **Look**) and music. Each area has its own little
+synthesized music loop.
+
+**Look.** Surfaces are physically based with a soft rim light in the sky's colour. The ground is
+mottled at three scales from a baked tiling noise texture (fading with distance), with dry streaks
+on Bloom, wind ripples on Dune, speckles on Pebble, and twinkling glints in Frost's snow. Bloom has
+swaying grass tufts; each planet has drifting motes (sparkle, pollen, snow, dust). Graphics levels:
+*high* adds sky reflections (an environment map made from the area's sky), bloom on bright things,
+and a light colour grade with a vignette; *medium* drops those three and lifts the fill light;
+*low* also draws everything with plain Lambert materials, skips grass, motes and shadows, and
+renders at 0.75 resolution. Measured in software rendering (SwiftShader, 960x540, frames per
+second averaged over the four landing zones; runs vary by about 20 %): high 3.4, medium 6.4, low
+13.4. The earlier toon build ran at 9.1 (high) and 14.1 (low). A graphics card is far faster than
+software rendering; the numbers only compare the levels.
 
 ## Controls
 

@@ -108,7 +108,7 @@ function echoStone(): THREE.Group {
   const base = mesh(sharedGeo('echoBase', () => faceted(new THREE.CylinderGeometry(0.7, 0.95, 0.5, 7))), toon(0x5c6a8a));
   base.position.y = 0.25;
   base.castShadow = true;
-  const gem = mesh(sharedGeo('echoGem', () => faceted(new THREE.OctahedronGeometry(0.45, 0).scale(1, 1.6, 1))), toon(0x7ff6ff, { emissive: 0x2a8a9a }));
+  const gem = mesh(sharedGeo('echoGem', () => faceted(new THREE.OctahedronGeometry(0.45, 0).scale(1, 1.6, 1))), toon(0x7ff6ff, { emissive: 0x2a8a9a, rough: 0.15 }));
   gem.position.y = 1.5;
   gem.name = 'gem';
   const ring = mesh(sharedGeo('echoRing', () => new THREE.TorusGeometry(0.75, 0.05, 6, 28)), basic(0xbffcff));
@@ -231,7 +231,7 @@ const BUILD: Record<string, Builder> = {
       g.add(mesh(sharedGeo('gcStem', () => new THREE.CylinderGeometry(0.35, 0.55, 1, 10).translate(0, 0.5, 0)), toon(0xf4eefc)).translateY(0));
       (g.children[0] as THREE.Mesh).scale.y = h;
       const capR = rng.range(1.6, 2.6);
-      const cap = mesh(sharedGeo('gcCap', () => new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2)), toon(c, { emissive: darken(c, 0.45) }), 0, h - 0.1, 0);
+      const cap = mesh(sharedGeo('gcCap', () => new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2)), toon(c, { emissive: darken(c, 0.45), rough: 0.2 }), 0, h - 0.1, 0);
       cap.scale.set(capR, capR * 0.6, capR);
       g.add(cap);
       for (let k = 0; k < 4; k++) {
@@ -259,7 +259,7 @@ const BUILD: Record<string, Builder> = {
       const a = rng.next() * Math.PI * 2;
       const up = rng.range(0.1, 0.9);
       const c = cols[i % 3];
-      const sp = mesh(sharedGeo('metGem', () => faceted(new THREE.OctahedronGeometry(0.5, 0).scale(1, 2.6, 1))), toon(c, { emissive: darken(c, 0.4) }));
+      const sp = mesh(sharedGeo('metGem', () => faceted(new THREE.OctahedronGeometry(0.5, 0).scale(1, 2.6, 1))), toon(c, { emissive: darken(c, 0.4), rough: 0.2 }));
       const dir = new THREE.Vector3(Math.cos(a) * (1 - up), up, Math.sin(a) * (1 - up)).normalize();
       sp.position.set(x + dir.x * 5.4, y + 1.2 + dir.y * 4.4, z + dir.z * 5);
       sp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -606,7 +606,7 @@ const BUILD: Record<string, Builder> = {
       const gx = x + along.x * t + side.x * s * 2.6;
       const gz = z + along.z * t + side.z * s * 2.6;
       const c = cols[i % 4];
-      const gem = mesh(sharedGeo('frostGem', () => faceted(new THREE.OctahedronGeometry(0.4, 0).scale(1, 2.4, 1))), toon(c, { emissive: darken(c, 0.4) }));
+      const gem = mesh(sharedGeo('frostGem', () => faceted(new THREE.OctahedronGeometry(0.4, 0).scale(1, 2.4, 1))), toon(c, { emissive: darken(c, 0.4), rough: 0.2 }));
       gem.position.set(gx, ctx.height(gx, gz) + rng.range(0.4, 2.8), gz);
       gem.rotation.set(rng.range(-0.5, 0.5), rng.next() * 6, s * 0.6);
       ctx.scene.add(gem);
@@ -629,7 +629,7 @@ const BUILD: Record<string, Builder> = {
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * 6.28;
       const c = [0x9ff0e0, 0xc9a8ff, 0xff9fd0][i % 3];
-      const sp = mesh(sharedGeo('crownGem', () => faceted(new THREE.OctahedronGeometry(0.6, 0).scale(1, 4, 1))), toon(c, { emissive: darken(c, 0.5) }));
+      const sp = mesh(sharedGeo('crownGem', () => faceted(new THREE.OctahedronGeometry(0.6, 0).scale(1, 4, 1))), toon(c, { emissive: darken(c, 0.5), rough: 0.2 }));
       sp.position.set(x + Math.cos(a) * 1.5, y + top + 2.4, z + Math.sin(a) * 1.5);
       sp.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3);
       ctx.scene.add(sp);

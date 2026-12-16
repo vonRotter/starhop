@@ -204,10 +204,10 @@ try {
   if (Math.hypot(p1[0] - p0[0], p1[2] - p0[2]) < 2) throw new Error(`pad did not move the astronaut ${p0} -> ${p1}`);
   await snap('pad-controls');
   await sh('goNear', 'ship');
+  // hold X until the game has seen it (a fixed 400 ms is only a frame or two in software rendering)
   await page.evaluate(() => { window.__pad.buttons[2].pressed = true; });
-  await page.waitForTimeout(400);
+  await waitFor((i) => i.mode === 'air', 'board with pad X', 15000);
   await page.evaluate(() => { window.__pad.buttons[2].pressed = false; });
-  await waitFor((i) => i.mode === 'air', 'board with pad X');
   await page.waitForTimeout(1500);
   await page.evaluate(() => { window.__pad.axes[3] = 0.8; window.__pad.buttons[0].pressed = true; });
   await page.waitForTimeout(1500);

@@ -33,6 +33,7 @@ export class Hud {
   private readonly markersEl = $('markers');
   private readonly markerPool: HTMLDivElement[] = [];
   private toastTimer = 0;
+  private toastUntil = 0;
   private lastInv = '';
   private lastTracker = '';
   private lastControls = '';
@@ -45,13 +46,19 @@ export class Hud {
     const el = $('toast');
     el.textContent = text;
     el.classList.add('on');
+    el.classList.toggle('long', text.length > 48);
+    // real time, so a slow computer does not keep it on screen for longer
+    this.toastUntil = performance.now() + secs * 1000;
     this.toastTimer = secs;
   }
 
   update(dt: number): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
-      if (this.toastTimer <= 0) $('toast').classList.remove('on');
+      if (performance.now() >= this.toastUntil) {
+        this.toastTimer = 0;
+        $('toast').classList.remove('on');
+      }
     }
   }
 
@@ -136,9 +143,11 @@ export class Hud {
     if (on) $('jet-fuel').style.width = `${Math.round(fuel * 100)}%`;
   }
 
-  prompt(html: string | null): void {
+  /** The action prompt; `top` puts it under the toast (in flight, so it never hides the pad marker). */
+  prompt(html: string | null, top = false): void {
     const el = $('prompt');
     el.classList.toggle('on', !!html);
+    el.classList.toggle('top', top);
     if (html && el.innerHTML !== html) el.innerHTML = html;
   }
 

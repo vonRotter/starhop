@@ -62,7 +62,7 @@ export class Bean {
     }
     if (opts.helmet) {
       // a glass bubble over the head, a collar ring, an antenna with a ball, and a backpack
-      const glass = mesh(sphereGeo(0.5, 24, 16), toon(0xbfefff, { transparent: true, opacity: 0.32 }), 0, 0.78, 0.02);
+      const glass = mesh(sphereGeo(0.5, 24, 16), toon(0xbfefff, { transparent: true, opacity: 0.32, rough: 0.05 }), 0, 0.78, 0.02);
       glass.scale.set(1.02, 0.86, 1.02);
       const rim = mesh(sharedGeo('helmetRim', () => new THREE.TorusGeometry(0.43, 0.06, 8, 24)), toon(COLORS.white), 0, 0.42, 0);
       rim.rotation.x = Math.PI / 2;
@@ -242,14 +242,15 @@ export interface ShipModel {
   legs: THREE.Group[];
   cameraOffset: THREE.Vector3;
   /** The hull's own material (ship paint). */
-  paint: THREE.MeshToonMaterial;
+  paint: THREE.MeshStandardMaterial;
 }
 
 export function makeShipModel(): ShipModel {
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
-  const hullMat = toon(COLORS.coral).clone();
+  const hullMat = toon(COLORS.coral, { rough: 0.3, metal: 0.25 }).clone();
+  hullMat.onBeforeCompile = toon(COLORS.coral).onBeforeCompile;
   const trim = toon(COLORS.cream);
   const dark = toon(0x4a4366);
   const hull = mesh(sharedGeo('shipHull', () => new THREE.CapsuleGeometry(1.15, 2.6, 8, 18).rotateX(Math.PI / 2)), hullMat);
@@ -257,7 +258,7 @@ export function makeShipModel(): ShipModel {
   hull.castShadow = true;
   const nose = mesh(sphereGeo(0.55), trim, 0, -0.05, -2.45);
   nose.scale.set(1, 0.8, 0.8);
-  const canopy = mesh(sphereGeo(0.85, 20, 14), toon(0x7fe3ff, { emissive: 0x0a3040 }), 0, 0.62, -0.9);
+  const canopy = mesh(sphereGeo(0.85, 20, 14), toon(0x7fe3ff, { emissive: 0x0a3040, rough: 0.08, metal: 0.3 }), 0, 0.62, -0.9);
   canopy.scale.set(0.85, 0.62, 1.25);
   const stripe = mesh(sharedGeo('shipStripe', () => new THREE.TorusGeometry(1.08, 0.14, 8, 24)), trim, 0, 0, 0.4);
   stripe.scale.set(1, 0.82, 1);
@@ -603,15 +604,15 @@ export function makeResource(kind: 'crystal' | 'ice' | 'fruit'): THREE.Group {
   if (kind === 'crystal') {
     for (let i = 0; i < 5; i++) {
       const h = 0.8 + (i % 3) * 0.45;
-      const c = mesh(sharedGeo(`cry${i}`, () => faceted(new THREE.OctahedronGeometry(0.35, 0).scale(1, h * 2, 1))), toon(i % 2 ? 0xff6fae : 0xc77dff, { emissive: 0x401040 }), Math.cos(i * 1.3) * 0.35, h * 0.6, Math.sin(i * 1.3) * 0.35);
+      const c = mesh(sharedGeo(`cry${i}`, () => faceted(new THREE.OctahedronGeometry(0.35, 0).scale(1, h * 2, 1))), toon(i % 2 ? 0xff6fae : 0xc77dff, { emissive: 0x401040, rough: 0.15 }), Math.cos(i * 1.3) * 0.35, h * 0.6, Math.sin(i * 1.3) * 0.35);
       c.rotation.z = Math.cos(i * 2.1) * 0.35;
       c.rotation.x = Math.sin(i * 2.1) * 0.35;
       g.add(c);
     }
   } else if (kind === 'ice') {
-    const c = mesh(sharedGeo('iceChunk', () => faceted(new THREE.DodecahedronGeometry(0.6, 0))), toon(0x9ee6ff, { emissive: 0x103850 }), 0, 0.55, 0);
+    const c = mesh(sharedGeo('iceChunk', () => faceted(new THREE.DodecahedronGeometry(0.6, 0))), toon(0x9ee6ff, { emissive: 0x103850, rough: 0.1 }), 0, 0.55, 0);
     c.scale.set(1, 0.8, 1);
-    const c2 = mesh(sharedGeo('iceChunk2', () => faceted(new THREE.OctahedronGeometry(0.35, 0).scale(1, 2, 1))), toon(0xd6f6ff, { emissive: 0x103850 }), 0.35, 0.9, 0.1);
+    const c2 = mesh(sharedGeo('iceChunk2', () => faceted(new THREE.OctahedronGeometry(0.35, 0).scale(1, 2, 1))), toon(0xd6f6ff, { emissive: 0x103850, rough: 0.1 }), 0.35, 0.9, 0.1);
     g.add(c, c2);
   } else {
     const bush = mesh(sphereGeo(0.85, 14, 10), toon(0x3fae5a), 0, 0.75, 0);

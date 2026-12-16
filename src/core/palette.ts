@@ -49,25 +49,99 @@ export interface ToonOpts {
   opacity?: number;
   emissive?: number;
   vertexColors?: boolean;
+  /** Surface roughness (0 glossy .. 1 matte); default 0.68. */
+  rough?: number;
+  metal?: number;
 }
 
-/** Shared toon material. Cached and never disposed. */
-export function toon(color: number, o: ToonOpts = {}): THREE.MeshToonMaterial {
-  const key = `t|${color}|${o.transparent}|${o.opacity}|${o.emissive}|${o.vertexColors}`;
-  let m = cache.get(key) as THREE.MeshToonMaterial | undefined;
+/** Rim light shared by every material: a soft edge glow in the sky's colour (set per area). */
+export const RIM = { color: { value: new THREE.Color(0xffffff) }, strength: { value: 0.28 } };
+
+/** Adds the shared rim light to a standard material. */
+export function withRim<T extends THREE.MeshStandardMaterial>(m: T): T {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uRim = RIM.color;
+    shader.uniforms.uRimStrength = RIM.strength;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRim;\nuniform float uRimStrength;')
+      .replace(
+        '#include <opaque_fragment>',
+        `float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+        outgoingLight += uRim * rimF * uRimStrength;
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => 'rim1';
+  return m;
+}
+
+/**
+ * Shared surface material (the name is from the Couch toon days). Physically based, with a soft
+ * rim light, so things read as solid objects under the planet's sky. Cached and never disposed.
+ */
+export function toon(color: number, o: ToonOpts = {}): THREE.MeshStandardMaterial {
+  const key = `t|${color}|${o.transparent}|${o.opacity}|${o.emissive}|${o.vertexColors}|${o.rough}|${o.metal}`;
+  let m = cache.get(key) as THREE.MeshStandardMaterial | undefined;
   if (!m) {
-    m = new THREE.MeshToonMaterial({
-      color,
-      gradientMap: getGradientMap(),
-      transparent: o.transparent ?? false,
-      opacity: o.opacity ?? 1,
-      emissive: o.emissive ?? 0,
-      vertexColors: o.vertexColors ?? false,
-    });
+    m = withRim(
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: o.rough ?? 0.68,
+        metalness: o.metal ?? 0,
+        transparent: o.transparent ?? false,
+        opacity: o.opacity ?? 1,
+        emissive: o.emissive ?? 0,
+        vertexColors: o.vertexColors ?? false,
+      }),
+    );
     if (o.transparent) m.depthWrite = false;
     cache.set(key, m);
   }
   return m;
+}
+
+/**
+ * Low graphics: every standard material in a scene is drawn with a plain Lambert copy instead
+ * (no reflections, no rim, far cheaper per pixel). The copy shares the original's colours and
+ * follows its opacity, so paint changes and fades still show. `on = false` puts the originals back.
+ */
+const liteOf = new WeakMap<THREE.Material, THREE.MeshLambertMaterial>();
+export function liteSwap(root: THREE.Object3D, on: boolean): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const m = mesh.material as THREE.Material;
+    if (!m || Array.isArray(m)) return;
+    if (on) {
+      if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+      mesh.material = liteFor(m as THREE.MeshStandardMaterial);
+      mesh.userData.fullMat = m;
+    } else if (mesh.userData.fullMat) {
+      mesh.material = mesh.userData.fullMat;
+      delete mesh.userData.fullMat;
+    }
+  });
+}
+
+/** Disposes a mesh's own material, and its low-graphics copy if it has one. */
+export function disposeMat(mesh: THREE.Mesh): void {
+  const full = (mesh.userData.fullMat as THREE.Material | undefined) ?? (mesh.material as THREE.Material);
+  liteOf.get(full)?.dispose();
+  full.dispose();
+}
+
+function liteFor(m: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial {
+  let l = liteOf.get(m);
+  if (!l) {
+    l = new THREE.MeshLambertMaterial({ vertexColors: m.vertexColors, side: m.side, map: m.map, depthWrite: m.depthWrite });
+    l.color = m.color;
+    l.emissive = m.emissive;
+    for (const k of ['opacity', 'transparent', 'visible', 'emissiveIntensity'] as const) {
+      Object.defineProperty(l, k, { get: () => m[k], set: () => {}, configurable: true });
+    }
+    liteOf.set(m, l);
+  }
+  return l;
 }
 
 export function basic(color: number, o: { transparent?: boolean; opacity?: number; additive?: boolean } = {}): THREE.MeshBasicMaterial {

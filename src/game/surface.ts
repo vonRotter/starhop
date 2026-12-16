@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { Noise2D, SeededRandom, clamp, lerp } from '../core/math';
-import { COLORS, basic, darken, faceted, glowTexture, mesh, sharedGeo, sphereGeo, toon } from '../core/palette';
+import { COLORS, basic, darken, disposeMat, faceted, glowTexture, mesh, sharedGeo, sphereGeo, toon } from '../core/palette';
+import { Motes, type MoteKind } from '../core/look';
 import { Particles } from './fx';
+import { GROUND_TIME, grassTufts, groundMaterial } from './ground';
 import { Bean, makeCreature, makeGear, makeProbe, makeResource, makeSensor, makeShipModel, makeWorkbench, type CreatureModel } from './models';
 import type { NpcId } from './state';
 import { SPECIES, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
@@ -121,6 +123,8 @@ const skyFrag = /* glsl */ `
     float s = max(0.0, dot(d, normalize(uSunDir)));
     col += vec3(1.0, 0.95, 0.8) * (pow(s, 400.0) * 1.5 + pow(s, 12.0) * 0.25);
     gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -163,6 +167,8 @@ export class Surface {
   private readonly _t2 = new THREE.Vector3();
   readonly fx = new Particles(900);
   readonly sun: THREE.DirectionalLight;
+  /** Sky and ground fill light; a little stronger when there are no sky reflections. */
+  readonly hemi: THREE.HemisphereLight;
   readonly sunDir = new THREE.Vector3(0.45, 0.8, 0.35).normalize();
   probe: { group: THREE.Group; light: THREE.Mesh; taken: boolean } | null = null;
   pip: Bean | null = null;
@@ -178,7 +184,7 @@ export class Surface {
 
   constructor(
     readonly def: PlanetDef,
-    opts: { probe: boolean; gears?: number[] | null; sensors?: number[]; shadows?: boolean; shadowSize?: number },
+    opts: { probe: boolean; gears?: number[] | null; sensors?: number[]; shadows?: boolean; shadowSize?: number; detail?: boolean },
   ) {
     this.noise = new Noise2D(def.seed);
     this.noise2 = new Noise2D(def.seed * 7 + 3);
@@ -207,7 +213,8 @@ export class Surface {
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
     s.add(this.sky);
-    s.add(new THREE.HemisphereLight(def.skyTop, darken(def.ground[1], 0.7), def.ambient));
+    this.hemi = new THREE.HemisphereLight(def.skyTop, darken(def.ground[1], 0.7), def.ambient);
+    s.add(this.hemi);
     this.sun = new THREE.DirectionalLight(def.sunColor, 2.2);
     this.sun.castShadow = opts.shadows !== false;
     this.sun.shadow.mapSize.setScalar(opts.shadowSize ?? 1024);
@@ -253,6 +260,32 @@ export class Surface {
         break;
     }
     if (def.id !== 'frost') this.buildClouds(rng);
+    if (opts.detail !== false) {
+      const kind: Record<string, MoteKind> = { pebble: 'sparkle', bloom: 'pollen', frost: 'snow', dune: 'dust' };
+      this.motes = new Motes(kind[def.id], def.id === 'frost' ? 700 : 320);
+      s.add(this.motes.points);
+      if (def.id === 'bloom') this.buildGrass(new SeededRandom(def.seed * 5 + 9));
+    }
+  }
+
+  private motes: Motes | null = null;
+  private grass: THREE.InstancedMesh | null = null;
+
+  /** Grass tufts over Bloom's meadows, clear of the pad, props and ponds. */
+  private buildGrass(rng: SeededRandom): void {
+    const spots: { x: number; y: number; z: number; s: number; r: number }[] = [];
+    const wet = this.places.filter((p) => p.def.dig);
+    for (let i = 0; i < 9000 && spots.length < 3600; i++) {
+      const a = rng.next() * Math.PI * 2;
+      const r = 11 + Math.sqrt(rng.next()) * 134;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      if (this.colliders.some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + 0.3) ** 2 && c.top - this.height(x, z) > 0.3)) continue;
+      if (wet.some((p) => Math.hypot(p.def.x - x, p.def.z - z) < p.def.dig!.r)) continue;
+      spots.push({ x, y: this.height(x, z) - 0.02, z, s: rng.range(0.7, 1.5), r: rng.next() });
+    }
+    this.grass = grassTufts(spots, [0x6cc24a, 0x7ad65a, 0x58b947, 0x93dc62, 0xa4e36a]);
+    if (this.grass) this.scene.add(this.grass);
   }
 
   // ------------------------------------------------------------------ terrain
@@ -337,7 +370,7 @@ export class Surface {
       colors.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const terrain = new THREE.Mesh(geo, toon(0xffffff, { vertexColors: true }));
+    const terrain = new THREE.Mesh(geo, groundMaterial(this.def.id));
     terrain.receiveShadow = true;
     this.terrain = terrain;
     this.scene.add(terrain);
@@ -743,7 +776,7 @@ export class Surface {
       const p = this.spot(rng, 24, 145, 1.5);
       const col = rng.pick([0xff9fd0, 0x9ff0c8, 0xc9a8ff, 0xffe47a]);
       for (let k = 0; k < 3; k++) {
-        const c = mesh(sharedGeo('frostGem', () => faceted(new THREE.OctahedronGeometry(0.4, 0).scale(1, 2.4, 1))), toon(col, { emissive: darken(col, 0.25) }), p.x + rng.range(-0.6, 0.6), p.y + 0.5, p.z + rng.range(-0.6, 0.6));
+        const c = mesh(sharedGeo('frostGem', () => faceted(new THREE.OctahedronGeometry(0.4, 0).scale(1, 2.4, 1))), toon(col, { emissive: darken(col, 0.25), rough: 0.2 }), p.x + rng.range(-0.6, 0.6), p.y + 0.5, p.z + rng.range(-0.6, 0.6));
         c.rotation.set(rng.range(-0.4, 0.4), rng.next() * 6, rng.range(-0.4, 0.4));
         c.scale.setScalar(rng.range(0.6, 1.1));
         this.scene.add(c);
@@ -928,6 +961,8 @@ export class Surface {
 
   update(dt: number, time: number, player: THREE.Vector3, focus: THREE.Vector3, camera: THREE.Camera): { geyserLaunch: boolean; bounce: boolean; chime: number } {
     this.sky.position.copy(camera.position);
+    GROUND_TIME.value = time;
+    this.motes?.update(dt, focus);
     (this.sky.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
     if (this.storm && dt > 0) this.updateStorm(dt, focus);
     if (this.wreckSmoke && Math.random() < dt * 5) {
@@ -1043,6 +1078,10 @@ export class Surface {
   /** Frees the per-visit GPU resources (shared toon materials and cached geometry stay). */
   dispose(): void {
     this.terrain?.geometry.dispose();
+    if (this.terrain) disposeMat(this.terrain);
+    this.motes?.dispose();
+    this.grass?.geometry.dispose();
+    if (this.grass) disposeMat(this.grass);
     (this.places[0]?.beam.material as THREE.Material | undefined)?.dispose();
     (this.sky.material as THREE.Material).dispose();
     this.sky.geometry.dispose();

@@ -4,7 +4,8 @@ import { setHum, setMusic, setMusicOn, sfx, unlockAudio, type MusicArea } from '
 import { getLang, onLangChange, setLang, t, type Lang } from '../core/i18n';
 import { Input } from '../core/input';
 import { clamp, dampFactor, rand } from '../core/math';
-import { COLORS } from '../core/palette';
+import { makeComposer, skyEnvironment, type Composer } from '../core/look';
+import { COLORS, RIM, liteSwap } from '../core/palette';
 import { say, setVoice, stopVoice, voiceOn } from '../core/voice';
 import { Hud, keyCap, RES_ICON, type Marker } from '../ui/hud';
 import { itemName, renderCraft, renderLog, type LogTab } from '../ui/menus';
@@ -125,6 +126,13 @@ export class Game {
   private cine = 0;
   private optionsFrom: Overlay = 'title';
   private quality: Quality = 'high';
+  private readonly post: Composer;
+  private readonly envs = new Map<string, THREE.Texture>();
+  /** What is being scanned right now (the camera steps aside for it). */
+  private scanAim: THREE.Vector3 | null = null;
+  private readonly lastAim = new THREE.Vector3();
+  private readonly aimVec = new THREE.Vector3();
+  private shoulder = 0;
   private musicOn = true;
   private spaceParams: FlightParams = SPACE_FLIGHT;
   private airParams: FlightParams = AIR_FLIGHT;
@@ -136,7 +144,12 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Neutral tone mapping keeps the bright colours bright (ACES would grey them).
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     container.appendChild(this.renderer.domElement);
+    this.post = makeComposer(this.renderer);
+    this.space.scene.userData.env = this.envFor('space');
     this.input = new Input(this.renderer.domElement);
     this.bean.group.scale.setScalar(BEAN_SCALE);
     this.beam = new THREE.Mesh(
@@ -190,6 +203,7 @@ export class Game {
         });
       }
     }
+    if (q !== 'low') for (const sc of [this.space.scene, this.surface?.scene]) if (sc) liteSwap(sc, false);
     if (this.surface) {
       const sun = this.surface.sun;
       sun.castShadow = shadows;
@@ -203,10 +217,35 @@ export class Game {
     this.resize();
   }
 
+  /**
+   * Renders with sky reflections, bloom, and the vignette on high graphics; without them on
+   * medium; and on low also with cheap materials (new objects are switched as they appear).
+   */
+  private draw(scene: THREE.Scene): void {
+    if (this.quality === 'low') liteSwap(scene, true);
+    scene.environment = this.quality === 'high' ? ((scene.userData.env as THREE.Texture | undefined) ?? null) : null;
+    if (this.surface && scene === this.surface.scene) this.surface.hemi.intensity = this.surface.def.ambient * (scene.environment ? 1 : 1.3);
+    if (this.quality === 'high') this.post.draw(scene, this.camera);
+    else this.renderer.render(scene, this.camera);
+  }
+
+  /** The sky's reflection for an area, made once. */
+  private envFor(id: PlanetId | 'space'): THREE.Texture {
+    let e = this.envs.get(id);
+    if (!e) {
+      const d = id === 'space' ? null : planetById(id);
+      e = d ? skyEnvironment(this.renderer, d.skyTop, d.skyHorizon, d.ground[1], d.sunColor) : skyEnvironment(this.renderer, 0x0c0a24, 0x3a2a6a, 0x120c2a, 0xfff0d0);
+      this.envs.set(id, e);
+    }
+    return e;
+  }
+
   private resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h);
+    this.post?.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.post?.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.surface?.fx.setViewport(h * this.renderer.getPixelRatio(), this.camera.fov);
@@ -571,6 +610,7 @@ export class Game {
     this.hud.status(null);
     this.ship.landed = false;
     this.space.scene.add(this.ship.root);
+    RIM.color.value.set(0x9a8cff);
     this.camera.far = 30000;
     this.camera.updateProjectionMatrix();
     if (from) {
@@ -606,11 +646,15 @@ export class Game {
       sensors: s.sensors,
       shadows: this.quality !== 'low',
       shadowSize: this.quality === 'high' ? 1024 : 512,
+      detail: this.quality !== 'low',
     });
     this.air = 1;
     this.stormPhase = '';
     this.surface = surf;
     surf.markPlaces(s.places, s.echoes);
+    surf.scene.userData.env = this.envFor(id);
+    surf.scene.environmentIntensity = 0.55;
+    RIM.color.value.set(def.skyHorizon);
     surf.scene.add(this.ship.root, this.beam);
     surf.fx.setViewport(window.innerHeight * this.renderer.getPixelRatio(), this.camera.fov);
     this.camera.far = 1500;
@@ -677,7 +721,7 @@ export class Game {
       this.menuInput();
       this.titleCamera(dt);
       this.space.update(dt, this.time, this.camera);
-      if (render) this.renderer.render(this.space.scene, this.camera);
+      if (render) this.draw(this.space.scene);
       return;
     }
     if (i.pressed('voice')) this.toggleVoice();
@@ -731,7 +775,7 @@ export class Game {
     } else this.space.update(dt, this.time, this.camera);
     const area: MusicArea = this.race.running ? 'race' : this.surface ? this.surface.def.id : 'space';
     setMusic(area);
-    if (render) this.renderer.render(scene, this.camera);
+    if (render) this.draw(scene);
   }
 
   private titleCamera(dt: number): void {
@@ -1420,6 +1464,15 @@ export class Game {
     const target = _v.copy(p.pos).add(_v2.set(0, 1.9, 0));
     const cp = Math.cos(this.footPitch);
     const want = _v3.set(target.x - fx * cp * dist, target.y + Math.sin(this.footPitch) * dist, target.z - fz * cp * dist);
+    // while scanning, step over the shoulder so the astronaut does not hide what is scanned
+    this.shoulder += ((this.scanAim ? 1 : 0) - this.shoulder) * dampFactor(6, dt);
+    if (this.shoulder > 0.01) {
+      want.x += -fz * 2.4 * this.shoulder;
+      want.z += fx * 2.4 * this.shoulder;
+      want.y += 0.6 * this.shoulder;
+      if (this.scanAim) this.lastAim.copy(this.scanAim);
+      target.lerp(_v2.copy(target).lerp(this.lastAim, 0.5), this.shoulder);
+    }
     const g = surf.height(want.x, want.z) + 0.8;
     if (want.y < g) want.y = g;
     if (this.cine > 0) this.cine -= dt;
@@ -1432,6 +1485,7 @@ export class Game {
   }
 
   private interact(dt: number, useHeld: boolean, scanHeld: boolean): void {
+    this.scanAim = null;
     const surf = this.surface!;
     const p = this.player;
     const s = this.state;
@@ -1564,6 +1618,7 @@ export class Game {
         this.beam.scale.set(1, 1, from.distanceTo(tp));
         this.beam.visible = true;
         this.bean.face(tp.x - p.pos.x, tp.z - p.pos.z);
+        this.scanAim = this.aimVec.copy(tp);
         if (this.scanProgress >= 1) {
           s.finds.push(target.species);
           sfx.scanDone();
@@ -1833,7 +1888,7 @@ export class Game {
       rows.push([k('J', 'View'), t('cLog')], [k('Esc', 'Start'), t('cPause')]);
       this.hud.controls(rows);
       if (this.mode === 'space') this.hud.prompt(null);
-      else if (!this.autoLand && this.takeoff <= 0 && alt !== null && alt < 70) this.hud.prompt(`${k('L', 'X')}${t('cLand')}`);
+      else if (!this.autoLand && this.takeoff <= 0 && alt !== null && alt < 70) this.hud.prompt(`${k('L', 'X')}${t('cLand')}`, true);
       else this.hud.prompt(null);
       this.hud.scanRing(this.camera, null);
     } else if (this.mode === 'foot') {
