@@ -45,6 +45,18 @@ async function hold(key, ms) {
   await page.waitForTimeout(ms);
   await page.keyboard.up(key);
 }
+/** Waits until the game has simulated `sec` seconds (a slow software renderer can take many real seconds). */
+async function gameWait(sec, max = 60000) {
+  const t0 = (await info()).t;
+  const r0 = Date.now();
+  while (Date.now() - r0 < max && (await info()).t - t0 < sec) await page.waitForTimeout(50);
+}
+/** Holds a key for `sec` seconds of game time. */
+async function holdGame(key, sec) {
+  await page.keyboard.down(key);
+  await gameWait(sec);
+  await page.keyboard.up(key);
+}
 /** Holds a key until the condition is true (slow software rendering needs longer). */
 async function holdUntil(key, cond, max = 6000) {
   await page.keyboard.down(key);
@@ -187,7 +199,8 @@ try {
   await page.click('#log .tabs button[data-tab="finds"]');
   await snap('log-finds');
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(600);
+  // wait for the log to close: two presses inside one slow frame count as one
+  await page.waitForSelector('#log.visible', { state: 'detached' });
   await page.keyboard.press('Escape');
   await page.waitForSelector('#pause.visible');
   await page.click('#p-no');
@@ -396,13 +409,22 @@ try {
     if (!(await page.isVisible('#air.on'))) throw new Error('no air meter on Frost');
     for (let k = 0; k < 3; k++) {
       const before = (await info()).sensors.length;
-      for (let tries = 0; tries < 30; tries++) {
+      // wait for a calm window by game time, not by a count of tries: on a slow software renderer one try can be
+      // a single frame, and a whole geyser cycle (3.5-5.5 s calm plus 2.2 s eruption) can take many real seconds.
+      // Give up after three eruptions seen without a placed sensor (or five real minutes).
+      let eruptions = 0, wasErupting = false;
+      const deadline = Date.now() + 300000;
+      while (eruptions < 3 && Date.now() < deadline) {
         await sh('goNear', 'geyser');
         await sh('setAir', 1);
         const g = await sh('geyser');
-        if (g && !g.erupting && g.timer > 1.7) {
+        if (g?.erupting && !wasErupting) eruptions++;
+        wasErupting = !!g?.erupting;
+        // start only with room for the 1.5 s hold plus a few frames of delay (a frame can be 0.15 s of game time)
+        if (g && !g.erupting && g.timer > 2.6) {
           await page.keyboard.down('KeyE');
-          for (let w = 0; w < 60; w++) {
+          // the hold takes 1.5 s of game time (30 frames); on a slow software renderer that is many real seconds
+          for (let w = 0; w < 400; w++) {
             await page.waitForTimeout(100);
             if ((await info()).sensors.length > before || (await sh('geyser'))?.erupting) break;
           }
@@ -417,10 +439,11 @@ try {
     await sh('setSpeed', 3);
     await sh('goNear', 'ice-patch');
     await page.waitForTimeout(200);
-    await hold('KeyW', 500);
+    // by game time: at setSpeed 3 on a fast machine these were 0.5 s and 0.4 s of real time
+    await holdGame('KeyW', 1.5);
     const s0 = await info();
     const b0 = await sh('bean');
-    await page.waitForTimeout(400);
+    await gameWait(1.2);
     const b1 = await sh('bean');
     const slide = Math.hypot(b1[0] - b0[0], b1[2] - b0[2]);
     console.log('  on ice', s0.slippery, 'slide after letting go', slide.toFixed(2), 'm');
@@ -434,7 +457,7 @@ try {
     await sh('setAir', 0.05);
     await page.waitForTimeout(600);
     await snap('air-out');
-    i = await waitFor((i) => !i.fading && i.air > 0.9, 'air refilled after running out', 15000);
+    i = await waitFor((i) => !i.fading && i.air > 0.9, 'air refilled after running out', 120000);
     if (i.inv.fruit !== inv0.fruit - 1 || i.inv.ice !== inv0.ice - (inv0.ice > 0 ? 1 : 0)) throw new Error(`air loss should drop 1 of each: ${JSON.stringify(inv0)} -> ${JSON.stringify(i.inv)}`);
     const bp = await sh('bean');
     console.log('  back by the ship at', bp.map((x) => Math.round(x)).join(','));
@@ -465,7 +488,8 @@ try {
     await waitFor((i) => i.race.running, 'race started', 20000);
     await page.waitForTimeout(3000);
     await snap('race');
-    i = await waitFor((i) => i.raceBest !== null, 'race finished', 200000);
+    // the race runs at real speed (setSpeed 1): up to 75 s of game time, which a slow software renderer stretches a lot
+    i = await waitFor((i) => i.raceBest !== null, 'race finished', 1200000);
     await sh('raceAuto', false);
     console.log('  race time', i.raceBest);
     await snap('race-finish');
@@ -497,21 +521,22 @@ try {
       await page.waitForTimeout(150);
       if (k === 0) await snap('gear');
       await page.keyboard.press('KeyE');
-      await page.waitForTimeout(250);
+      // wait for the pickup before moving on: a slow frame could see the press only after the next teleport
+      await waitFor((i) => i.gears.length > k, `gear ${k + 1} picked up`, 30000);
     }
     await sh('storm');
-    await waitFor((i) => i.storm && i.storm.amount > 0.97, 'sandstorm', 30000);
+    await waitFor((i) => i.storm && i.storm.amount > 0.97, 'sandstorm', 120000);
     await sh('mesa', true);
     await sh('setAir', 1);
     const w0 = await info();
-    await page.waitForTimeout(700);
+    await gameWait(2.1);
     const w1 = await info();
     const drift = Math.hypot(w1.pos[0] - w0.pos[0], w1.pos[2] - w0.pos[2]);
     await snap('sandstorm');
     await sh('mesa', false);
-    await page.waitForTimeout(150);
+    await gameWait(0.45);
     const h0 = await info();
-    await page.waitForTimeout(700);
+    await gameWait(2.1);
     const h1 = await info();
     const drift2 = Math.hypot(h1.pos[0] - h0.pos[0], h1.pos[2] - h0.pos[2]);
     console.log(`  storm fog ${w0.storm.fogFar} m, wind drift ${drift.toFixed(1)} m exposed, ${drift2.toFixed(1)} m sheltered (${h1.storm.sheltered})`);

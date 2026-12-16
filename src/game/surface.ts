@@ -4,7 +4,7 @@ import { COLORS, basic, darken, disposeMat, faceted, glowTexture, mesh, sharedGe
 import { Motes, type MoteKind } from '../core/look';
 import { Particles } from './fx';
 import { GROUND_TIME, grassTufts, groundMaterial } from './ground';
-import { Bean, makeCreature, makeGear, makeProbe, makeResource, makeSensor, makeShipModel, makeWorkbench, type CreatureModel } from './models';
+import { Bean, makeCrate, makeCreature, makeDome, makeGear, makeMast, makeProbe, makeResource, makeSensor, makeShipModel, makeTent, makeWorkbench, type CreatureModel } from './models';
 import type { NpcId } from './state';
 import { SPECIES, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
 import { animateStone, buildPlaces, hushStone, placeShape, type PlaceCtx, type PlaceDef, type PlaceRt } from './places';
@@ -582,39 +582,25 @@ export class Surface {
     ];
     for (const [x, z, r, col] of domes) {
       const y = this.height(x, z);
-      const d = mesh(sharedGeo(`dome${r}`, () => new THREE.SphereGeometry(r, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2)), toon(col));
-      d.castShadow = true;
-      this.add(d, x, z, y - 0.2);
-      const door = mesh(sharedGeo(`door${r}`, () => new THREE.CylinderGeometry(1.1, 1.1, 0.4, 16, 1, false, 0, Math.PI).rotateX(Math.PI / 2)), toon(COLORS.sky));
-      door.scale.set(1, 1.7, 1);
+      const dome = makeDome(r, col);
       const dir = new THREE.Vector2(-x, -z).normalize();
-      door.position.set(x + dir.x * r * 0.98, y, z + dir.y * r * 0.98);
-      door.rotation.y = Math.atan2(dir.x, dir.y);
-      this.scene.add(door);
-      for (let k = 0; k < 3; k++) {
-        const a = Math.atan2(dir.y, dir.x) + (k - 1) * 0.6;
-        const win = mesh(sphereGeo(0.5, 10, 8), basic(0xfff0a0), x + Math.cos(a) * r * 0.85, y + r * 0.5, z + Math.sin(a) * r * 0.85);
-        win.scale.set(1, 1, 0.4);
-        if (k !== 1) this.scene.add(win);
-      }
+      dome.group.rotation.y = Math.atan2(dir.x, dir.y);
+      this.add(dome.group, x, z, y - 0.2);
+      this.blinkers.push(dome.light);
       this.colliders.push({ x, z, r: r * 0.95, top: y + r, bottom: y - 2 });
     }
     const ax = 14;
     const az = 14;
     const ay = this.height(ax, az);
-    const mast = mesh(sharedGeo('mast', () => new THREE.CylinderGeometry(0.25, 0.45, 12, 8)), toon(0xd8d4ee), ax, ay + 6, az);
-    const dish = mesh(sharedGeo('bigDish', () => new THREE.SphereGeometry(2.4, 18, 8, 0, Math.PI * 2, 0, Math.PI / 3)), toon(0xfffffe), ax, ay + 11.5, az);
-    dish.rotation.x = -0.6;
-    (dish.material as THREE.Material).side = THREE.DoubleSide;
-    const tip = mesh(sphereGeo(0.4), basic(0xff3355), ax, ay + 12.4, az);
-    this.blinkers.push(tip);
-    this.scene.add(mast, dish, tip);
-    this.colliders.push({ x: ax, z: az, r: 0.7, top: ay + 12, bottom: ay - 1 });
+    const mast = makeMast();
+    this.add(mast.group, ax, az, ay);
+    this.blinkers.push(mast.light);
+    this.colliders.push({ x: ax, z: az, r: 1.2, top: ay + 12, bottom: ay - 1 });
     for (let i = 0; i < 4; i++) {
       const cx = -6 + i * 1.6;
       const cz = -13;
-      const crate = mesh(sharedGeo('crate', () => new THREE.BoxGeometry(1.4, 1.4, 1.4)), toon(i % 2 ? COLORS.tangerine : COLORS.candyYellow));
-      crate.castShadow = true;
+      const crate = makeCrate(i % 2 ? COLORS.tangerine : COLORS.candyYellow);
+      crate.rotation.y = (i % 2) * 0.15;
       this.add(crate, cx, cz, this.height(cx, cz) + 0.7 + (i === 3 ? 1.4 : 0));
     }
     this.colliders.push({ x: -3.6, z: -13, r: 3.2, top: 1.4, bottom: -2 });
@@ -656,14 +642,12 @@ export class Surface {
     this.add(wreck.group, cx - 6, cz + 3, this.height(cx - 6, cz + 3) + 0.8);
     this.wreckSmoke = new THREE.Vector3(cx - 6, this.height(cx - 6, cz + 3) + 2.5, cz + 3);
     this.colliders.push({ x: cx - 6, z: cz + 3, r: 3.2, top: cy + 2.5, bottom: cy - 2 });
-    const tent = mesh(sharedGeo('tent', () => faceted(new THREE.ConeGeometry(2.4, 3, 4))), toon(COLORS.candyYellow));
+    const tent = makeTent();
     tent.rotation.y = 0.6;
-    tent.castShadow = true;
-    this.add(tent, cx + 5, cz + 4, this.height(cx + 5, cz + 4) + 1.4);
+    this.add(tent, cx + 5, cz + 4, this.height(cx + 5, cz + 4) - 0.05);
     this.colliders.push({ x: cx + 5, z: cz + 4, r: 2.2, top: this.height(cx + 5, cz + 4) + 2.8, bottom: cy - 2 });
     for (let i = 0; i < 3; i++) {
-      const crate = mesh(sharedGeo('crate', () => new THREE.BoxGeometry(1.4, 1.4, 1.4)), toon(i % 2 ? COLORS.tangerine : COLORS.candyLilac));
-      crate.castShadow = true;
+      const crate = makeCrate(i % 2 ? COLORS.tangerine : COLORS.candyLilac);
       crate.rotation.y = i * 0.7;
       const x = cx + 1 + i * 1.5;
       const z = cz - 4;

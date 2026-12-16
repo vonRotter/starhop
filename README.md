@@ -63,6 +63,12 @@ come close. The twelve species are built from turned shapes, tubes and joints (t
 snapping pincers, the jellyfish's wavy tentacles, the butterfly's patterned wings). The still parts
 of each model are merged per material, so a creature costs about 10 to 35 draw calls.
 
+**Props.** Pebble's outpost has domes with ribs, round windows, and an entrance tunnel facing the
+pad, a radio mast with a dish and a blinking beacon, and framed supply crates; Bolt camps in a
+tent. The workbench has a lit monitor, a toolbox, a lamp, and tools. Crystals grow as six-sided
+clusters from a rock, ice comes in frosted chunks with shards, and star fruit hangs on a leafy
+bush.
+
 **Look.** Surfaces are physically based with a soft rim light in the sky's colour. The ground is
 mottled at three scales from a baked tiling noise texture (fading with distance), with dry streaks
 on Bloom, wind ripples on Dune, speckles on Pebble, and twinkling glints in Frost's snow. Bloom has

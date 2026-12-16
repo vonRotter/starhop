@@ -140,6 +140,8 @@ export class Game {
   private airParams: FlightParams = AIR_FLIGHT;
   /** Simulation steps per rendered frame (1 in play; tests raise it). */
   substeps = 1;
+  /** Simulated seconds (all substeps), for tests that wait by game time. */
+  private simTime = 0;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -713,6 +715,7 @@ export class Game {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.time += dt;
+    this.simTime += dt * this.substeps;
     this.input.poll();
     if (this.input.anyKeyPressed) unlockAudio();
     // tests may run the simulation faster than real time (several steps per rendered frame)
@@ -1974,6 +1977,7 @@ export class Game {
   private testApi(): Record<string, unknown> {
     return {
       info: () => ({
+        t: this.simTime,
         mode: this.mode,
         overlay: this.overlay,
         where: this.surface?.def.id ?? 'space',

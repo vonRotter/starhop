@@ -1309,28 +1309,68 @@ export function makeCreature(id: SpeciesId): CreatureModel {
 export function makeResource(kind: 'crystal' | 'ice' | 'fruit'): THREE.Group {
   const g = new THREE.Group();
   if (kind === 'crystal') {
-    for (let i = 0; i < 5; i++) {
-      const h = 0.8 + (i % 3) * 0.45;
-      const c = mesh(sharedGeo(`cry${i}`, () => faceted(new THREE.OctahedronGeometry(0.35, 0).scale(1, h * 2, 1))), toon(i % 2 ? 0xff6fae : 0xc77dff, { emissive: 0x401040, rough: 0.15 }), Math.cos(i * 1.3) * 0.35, h * 0.6, Math.sin(i * 1.3) * 0.35);
-      c.rotation.z = Math.cos(i * 2.1) * 0.35;
-      c.rotation.x = Math.sin(i * 2.1) * 0.35;
+    // hexagonal crystals with pointed tips, growing from a rock, with a soft glow inside
+    const rock = mesh(sharedGeo('cryRock', () => faceted(new THREE.DodecahedronGeometry(0.55, 0))), toon(0x8d7fc4, { rough: 0.85 }), 0, 0.12, 0);
+    rock.scale.set(1.2, 0.45, 1.1);
+    g.add(rock);
+    const hex = (h: number) => sharedGeo(`cryHex${h}`, () => faceted(new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(0.17, 0.02), new THREE.Vector2(0.17, h), new THREE.Vector2(0, h + 0.3)], 6)));
+    for (let i = 0; i < 6; i++) {
+      const h = 0.45 + (i % 3) * 0.3 + (i === 0 ? 0.35 : 0);
+      const c = mesh(hex(h), toon(i % 2 ? 0xff6fae : 0xc77dff, { emissive: i % 2 ? 0x601030 : 0x3a1a70, rough: 0.12, metal: 0.1 }), i === 0 ? 0 : Math.cos(i * 1.3) * 0.3, 0.12, i === 0 ? 0 : Math.sin(i * 1.3) * 0.3);
+      c.scale.setScalar(i === 0 ? 1.25 : 1);
+      c.rotation.set(i === 0 ? 0 : Math.sin(i * 1.3) * 0.45, i, i === 0 ? 0 : -Math.cos(i * 1.3) * 0.45);
       g.add(c);
     }
   } else if (kind === 'ice') {
-    const c = mesh(sharedGeo('iceChunk', () => faceted(new THREE.DodecahedronGeometry(0.6, 0))), toon(0x9ee6ff, { emissive: 0x103850, rough: 0.1 }), 0, 0.55, 0);
-    c.scale.set(1, 0.8, 1);
-    const c2 = mesh(sharedGeo('iceChunk2', () => faceted(new THREE.OctahedronGeometry(0.35, 0).scale(1, 2, 1))), toon(0xd6f6ff, { emissive: 0x103850, rough: 0.1 }), 0.35, 0.9, 0.1);
-    g.add(c, c2);
+    // a cluster of glassy ice blocks with frosted tops and a few shards
+    const ice = toon(0x9ee6ff, { emissive: 0x103850, rough: 0.06, metal: 0.1 });
+    const frost = toon(0xeefbff, { rough: 0.7 });
+    for (const [x, z, s, r] of [[0, 0, 1, 0], [0.5, 0.2, 0.65, 0.8], [-0.4, 0.35, 0.55, 1.9]]) {
+      const c = mesh(sharedGeo('iceChunk', () => faceted(new THREE.DodecahedronGeometry(0.6, 0))), ice, x, 0.45 * s, z);
+      c.scale.set(s, s * 0.8, s);
+      c.rotation.y = r;
+      const cap = mesh(sharedGeo('iceCap', () => faceted(new THREE.DodecahedronGeometry(0.6, 0))), frost, x, 0.45 * s + 0.28 * s, z);
+      cap.scale.set(s * 0.85, s * 0.25, s * 0.85);
+      cap.rotation.y = r;
+      g.add(c, cap);
+    }
+    for (let i = 0; i < 3; i++) {
+      const sh = mesh(sharedGeo('iceShard', () => faceted(new THREE.OctahedronGeometry(0.22, 0).scale(1, 2.6, 1))), toon(0xd6f6ff, { emissive: 0x204860, rough: 0.05 }), 0.15 + i * 0.12, 0.75, -0.25 + i * 0.1);
+      sh.rotation.set(0.3 - i * 0.3, i, -0.3 + i * 0.3);
+      g.add(sh);
+    }
   } else {
-    const bush = mesh(sphereGeo(0.85, 14, 10), toon(0x3fae5a), 0, 0.75, 0);
-    bush.scale.set(1, 0.85, 1);
-    g.add(bush);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.4;
-      const f = mesh(sharedGeo('star', () => faceted(new THREE.OctahedronGeometry(0.2, 0))), toon(COLORS.tangerine, { emissive: 0x402000 }), Math.cos(a) * 0.72, 0.9 + (i % 2) * 0.3, Math.sin(a) * 0.72);
+    // a leafy bush with glowing star fruit
+    const leafA = toon(0x3fae5a, { rough: 0.75 });
+    const leafB = toon(0x58c96a, { rough: 0.75 });
+    for (const [x, y, z, s, b] of [[0, 0.7, 0, 0.75, 0], [0.45, 0.55, 0.15, 0.5, 1], [-0.45, 0.55, -0.1, 0.55, 1], [0.1, 1.15, -0.1, 0.5, 1], [-0.15, 0.5, 0.45, 0.45, 0]]) {
+      const l = mesh(sphereGeo(1, 14, 10), b ? leafB : leafA, x, y, z);
+      l.scale.set(s, s * 0.85, s);
+      g.add(l);
+    }
+    const star = sharedGeo('starFruit', () => {
+      const sh = new THREE.Shape();
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+        const r = i % 2 ? 0.09 : 0.22;
+        if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 });
+      geo.translate(0, 0, -0.03);
+      return geo;
+    });
+    const fruitM = toon(COLORS.tangerine, { emissive: 0x7a3a00, rough: 0.3 });
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.4;
+      const r = 0.72;
+      const f = mesh(star, fruitM, Math.cos(a) * r, 0.75 + (i % 2) * 0.35, Math.sin(a) * r);
+      f.rotation.y = -a + Math.PI / 2;
+      f.rotation.z = i * 0.4;
       g.add(f);
     }
   }
+  bake(g, `res-${kind}`);
   g.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
@@ -1340,15 +1380,16 @@ export function makeResource(kind: 'crystal' | 'ice' | 'fruit'): THREE.Group {
 /** The lost probe: a little satellite with a blinking light, half buried. */
 export function makeProbe(): { group: THREE.Group; light: THREE.Mesh } {
   const g = new THREE.Group();
-  const body = mesh(sphereGeo(0.7, 16, 12), toon(0xd8d8e8), 0, 0.5, 0);
+  const body = mesh(sphereGeo(0.7, 16, 12), toon(0xd8d8e8, { rough: 0.35, metal: 0.4 }), 0, 0.5, 0);
   const band = mesh(sharedGeo('probeBand', () => new THREE.TorusGeometry(0.72, 0.1, 8, 20)), toon(COLORS.tangerine), 0, 0.5, 0);
   band.rotation.x = Math.PI / 2;
-  const dish = mesh(sharedGeo('dish', () => new THREE.SphereGeometry(0.5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 3)), toon(0xfffffe), 0.3, 1.2, 0);
+  const dishMat = toon(0xfffffe, { rough: 0.3, metal: 0.2 });
+  dishMat.side = THREE.DoubleSide;
+  const dish = mesh(sharedGeo('dish', () => new THREE.SphereGeometry(0.5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 3)), dishMat, 0.3, 1.2, 0);
   dish.rotation.z = -0.6;
-  (dish.material as THREE.Material).side = THREE.DoubleSide;
   const light = mesh(sphereGeo(0.16), basic(0xff3355), 0, 1.3, 0);
   for (const s of [-1, 1]) {
-    const panel = mesh(sharedGeo('panel', () => new THREE.BoxGeometry(1.2, 0.05, 0.6)), toon(0x4c6ef0), s * 1.35, 0.55, 0);
+    const panel = mesh(sharedGeo('panel2', () => new RoundedBoxGeometry(1.2, 0.05, 0.6, 2, 0.02)), toon(0x4c6ef0, { rough: 0.2, metal: 0.5 }), s * 1.35, 0.55, 0);
     panel.rotation.z = s * 0.3;
     g.add(panel);
   }
@@ -1357,22 +1398,30 @@ export function makeProbe(): { group: THREE.Group; light: THREE.Mesh } {
   return { group: g, light };
 }
 
-/** One of Bolt's lost gears: a chunky golden cog. */
+/** One of Bolt's lost gears: a chunky golden cog with a hole in the middle. */
 export function makeGear(): THREE.Group {
   const g = new THREE.Group();
-  const mat = toon(COLORS.gold, { emissive: 0x403000 });
-  const wheel = mesh(sharedGeo('gearWheel', () => new THREE.CylinderGeometry(0.55, 0.55, 0.25, 16)), mat, 0, 0.75, 0);
-  wheel.rotation.x = Math.PI / 2;
-  g.add(wheel);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const tooth = mesh(sharedGeo('gearTooth', () => new THREE.BoxGeometry(0.22, 0.22, 0.25)), mat, Math.cos(a) * 0.62, 0.75 + Math.sin(a) * 0.62, 0);
-    tooth.rotation.z = a;
-    g.add(tooth);
-  }
-  const hub = mesh(sharedGeo('gearHub', () => new THREE.CylinderGeometry(0.18, 0.18, 0.32, 12)), toon(COLORS.ink), 0, 0.75, 0);
-  hub.rotation.x = Math.PI / 2;
-  g.add(hub);
+  const geo = sharedGeo('gear2', () => {
+    const sh = new THREE.Shape();
+    const N = 10;
+    for (let i = 0; i < N; i++) {
+      const a0 = (i / N) * Math.PI * 2;
+      const st = (Math.PI * 2) / N;
+      const pts: [number, number][] = [[a0, 0.5], [a0 + st * 0.18, 0.66], [a0 + st * 0.48, 0.66], [a0 + st * 0.66, 0.5]];
+      pts.forEach(([a, r], k) => (i === 0 && k === 0 ? sh.moveTo(Math.cos(a) * r, Math.sin(a) * r) : sh.lineTo(Math.cos(a) * r, Math.sin(a) * r)));
+    }
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, 0.16, 0, Math.PI * 2, true);
+    sh.holes.push(hole);
+    const e = new THREE.ExtrudeGeometry(sh, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 2, curveSegments: 16 });
+    e.translate(0, 0, -0.09);
+    return e;
+  });
+  const gold = toon(COLORS.gold, { emissive: 0x403000, rough: 0.25, metal: 0.6 });
+  g.add(mesh(geo, gold, 0, 0.75, 0));
+  const ring = mesh(sharedGeo('gearRing', () => new THREE.TorusGeometry(0.33, 0.045, 6, 24)), toon(0xd9a520, { rough: 0.3, metal: 0.6 }), 0, 0.75, 0.13);
+  g.add(ring);
+  bake(g, 'gear');
   g.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
@@ -1382,32 +1431,262 @@ export function makeGear(): THREE.Group {
 /** Bolt's geyser sensor: a little pole with a blinking green light. */
 export function makeSensor(): THREE.Group {
   const g = new THREE.Group();
-  g.add(mesh(sharedGeo('sensorPole', () => new THREE.CylinderGeometry(0.06, 0.08, 1.2, 8).translate(0, 0.6, 0)), toon(0xd8d4ee)));
+  g.add(mesh(sharedGeo('sensorPole', () => new THREE.CylinderGeometry(0.06, 0.08, 1.2, 8).translate(0, 0.6, 0)), toon(0xd8d4ee, { rough: 0.35, metal: 0.4 })));
+  g.add(mesh(sharedGeo('sensorFoot', () => new THREE.ConeGeometry(0.25, 0.2, 3)), toon(0x5a5478), 0, 0.1, 0));
   g.add(mesh(sphereGeo(0.16), basic(0x3ddc97), 0, 1.25, 0));
   return g;
 }
 
-/** The workbench in Pip's outpost: a table with tools and a glowing screen. */
+let screenTex: THREE.CanvasTexture | null = null;
+/** The workbench screen: a grid with a little planet and a ship outline. */
+function benchScreen(): THREE.CanvasTexture {
+  if (screenTex) return screenTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 80;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#0d3a3a';
+  g.fillRect(0, 0, 128, 80);
+  g.strokeStyle = 'rgba(127,255,212,0.35)';
+  g.lineWidth = 1;
+  for (let x = 8; x < 128; x += 12) {
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x, 80);
+    g.stroke();
+  }
+  for (let y = 6; y < 80; y += 12) {
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(128, y);
+    g.stroke();
+  }
+  g.fillStyle = '#7fffd4';
+  g.beginPath();
+  g.arc(36, 40, 16, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#ffd23f';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.ellipse(36, 40, 26, 7, -0.3, 0, Math.PI * 2);
+  g.stroke();
+  g.fillStyle = '#ff8fa8';
+  g.beginPath();
+  g.moveTo(96, 22);
+  g.lineTo(108, 58);
+  g.lineTo(96, 50);
+  g.lineTo(84, 58);
+  g.closePath();
+  g.fill();
+  screenTex = new THREE.CanvasTexture(c);
+  screenTex.colorSpace = THREE.SRGBColorSpace;
+  return screenTex;
+}
+
+/** The workbench in Pip's outpost: a table with a lower shelf, a screen, a toolbox, a wrench and a lamp. */
 export function makeWorkbench(): THREE.Group {
   const g = new THREE.Group();
-  const top = mesh(sharedGeo('benchTop', () => new THREE.BoxGeometry(2.6, 0.2, 1.3)), toon(COLORS.tangerine), 0, 1.0, 0);
-  g.add(top);
-  for (const [x, z] of [
-    [-1.1, -0.5],
-    [1.1, -0.5],
-    [-1.1, 0.5],
-    [1.1, 0.5],
-  ]) {
-    g.add(mesh(sharedGeo('benchLeg', () => new THREE.BoxGeometry(0.16, 1.0, 0.16)), toon(0x5a5478), x, 0.5, z));
+  const metal = toon(0x8a86a0, { rough: 0.35, metal: 0.6 });
+  const legM = toon(0x5a5478, { rough: 0.5, metal: 0.2 });
+  g.add(mesh(sharedGeo('benchTop2', () => new RoundedBoxGeometry(2.6, 0.18, 1.3, 2, 0.06)), toon(COLORS.tangerine, { rough: 0.45 }), 0, 1.0, 0));
+  g.add(mesh(sharedGeo('benchEdge', () => new RoundedBoxGeometry(2.66, 0.06, 1.36, 2, 0.03)), metal, 0, 0.9, 0));
+  g.add(mesh(sharedGeo('benchShelf', () => new RoundedBoxGeometry(2.3, 0.08, 1.05, 2, 0.03)), legM, 0, 0.3, 0));
+  for (const [x, z] of [[-1.1, -0.5], [1.1, -0.5], [-1.1, 0.5], [1.1, 0.5]]) {
+    g.add(mesh(sharedGeo('benchLeg2', () => new THREE.CylinderGeometry(0.07, 0.09, 0.92, 10)), legM, x, 0.46, z));
+    g.add(mesh(sharedGeo('benchFoot', () => new THREE.CylinderGeometry(0.14, 0.16, 0.06, 12)), metal, x, 0.03, z));
   }
-  const screen = mesh(sharedGeo('benchScreen', () => new THREE.BoxGeometry(1.1, 0.7, 0.08)), toon(0x4a4366), 0.5, 1.55, -0.45);
-  const glow = mesh(sharedGeo('benchGlow', () => new THREE.PlaneGeometry(0.95, 0.55)), basic(0x7fffd4), 0.5, 1.55, -0.4);
-  const wrench = mesh(sharedGeo('wrench', () => new THREE.BoxGeometry(0.7, 0.06, 0.12)), toon(0xbdb8cf), -0.6, 1.13, 0.2);
+  // the screen on a stand
+  g.add(mesh(sharedGeo('benchStand', () => new THREE.CylinderGeometry(0.05, 0.08, 0.35, 8)), metal, 0.5, 1.25, -0.45));
+  g.add(mesh(sharedGeo('benchBezel', () => new RoundedBoxGeometry(1.15, 0.75, 0.1, 2, 0.05)), toon(0x4a4366, { rough: 0.4 }), 0.5, 1.68, -0.45));
+  const scr = new THREE.MeshBasicMaterial({ map: benchScreen() });
+  g.add(keep(mesh(sharedGeo('benchGlow', () => new THREE.PlaneGeometry(0.98, 0.6)), scr, 0.5, 1.68, -0.395)));
+  // a toolbox with a handle
+  const tb = toon(COLORS.coral, { rough: 0.4 });
+  g.add(mesh(sharedGeo('toolbox2', () => new RoundedBoxGeometry(0.6, 0.32, 0.34, 2, 0.05)), tb, -0.65, 1.25, -0.25));
+  g.add(mesh(sharedGeo('toolLid', () => new RoundedBoxGeometry(0.62, 0.06, 0.36, 2, 0.025)), toon(0xd9475c, { rough: 0.4 }), -0.65, 1.42, -0.25));
+  const handle = mesh(sharedGeo('toolHandle', () => new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI)), metal, -0.65, 1.45, -0.25);
+  g.add(handle);
+  // a wrench lying on the table
+  const wrench = new THREE.Group();
+  wrench.position.set(-0.4, 1.12, 0.35);
   wrench.rotation.y = 0.5;
-  const box = mesh(sharedGeo('toolbox', () => new THREE.BoxGeometry(0.6, 0.35, 0.35)), toon(COLORS.coral), -0.6, 1.28, -0.25);
-  const gem = mesh(sharedGeo('cry0', () => faceted(new THREE.OctahedronGeometry(0.35, 0).scale(1, 1.6, 1))), toon(0xff6fae, { emissive: 0x401040 }), 0.2, 1.35, 0.3);
-  gem.scale.setScalar(0.5);
-  g.add(screen, glow, wrench, box, gem);
+  wrench.add(mesh(sharedGeo('wrenchBar', () => new RoundedBoxGeometry(0.55, 0.04, 0.08, 2, 0.015)), metal));
+  const head = mesh(sharedGeo('wrenchHead', () => new THREE.TorusGeometry(0.08, 0.035, 6, 12, Math.PI * 1.5)), metal, 0.32, 0, 0);
+  head.rotation.set(Math.PI / 2, 0, Math.PI * 0.75);
+  wrench.add(head);
+  g.add(wrench);
+  // a desk lamp
+  const lamp = new THREE.Group();
+  lamp.position.set(1.05, 1.09, 0.35);
+  lamp.add(mesh(sharedGeo('lampBase', () => new THREE.CylinderGeometry(0.12, 0.14, 0.04, 12)), legM));
+  const arm = mesh(sharedGeo('lampArm', () => new THREE.CylinderGeometry(0.02, 0.02, 0.5, 6).translate(0, 0.25, 0)), metal);
+  arm.rotation.z = 0.35;
+  lamp.add(arm);
+  const shade = mesh(sharedGeo('lampShade', () => new THREE.ConeGeometry(0.12, 0.16, 12, 1, true)), toon(COLORS.sky, { rough: 0.4 }), -0.17, 0.48, 0);
+  shade.rotation.z = -0.6;
+  lamp.add(shade, mesh(sphereGeo(0.05, 8, 6), basic(0xfff0b0), -0.2, 0.44, 0));
+  g.add(lamp);
+  const gem = mesh(sharedGeo('cry0', () => faceted(new THREE.OctahedronGeometry(0.35, 0).scale(1, 1.6, 1))), toon(0xff6fae, { emissive: 0x401040, rough: 0.12 }), 0.15, 1.3, 0.3);
+  gem.scale.setScalar(0.45);
+  g.add(gem);
+  bake(g, 'bench');
+  g.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+  });
+  return g;
+}
+
+/**
+ * A dome of the outpost: ribs over the shell, a metal base ring, two round windows with frames,
+ * an entrance tunnel with a door and a lamp (facing +z), and a vent with a light on top.
+ */
+export function makeDome(r: number, color: number): { group: THREE.Group; light: THREE.Mesh } {
+  const g = new THREE.Group();
+  const metal = toon(0x8a86a0, { rough: 0.35, metal: 0.6 });
+  const trim = toon(COLORS.white, { rough: 0.4 });
+  g.add(mesh(sharedGeo(`dome${r}`, () => new THREE.SphereGeometry(r, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2)), toon(color, { rough: 0.45 })));
+  const base = mesh(sharedGeo(`domeBase${r}`, () => new THREE.TorusGeometry(r, 0.22, 8, 40)), metal, 0, 0.05, 0);
+  base.rotation.x = Math.PI / 2;
+  g.add(base);
+  for (let i = 0; i < 8; i++) {
+    const rib = mesh(sharedGeo(`domeRib${r}`, () => new THREE.TorusGeometry(r + 0.02, 0.07, 6, 20, Math.PI / 2)), trim);
+    rib.rotation.y = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    g.add(rib);
+  }
+  const top = mesh(sharedGeo(`domeTop${r}`, () => new THREE.CylinderGeometry(0.45, 0.6, 0.4, 16)), metal, 0, r + 0.1, 0);
+  g.add(top);
+  const light = keep(mesh(sphereGeo(0.16, 10, 8), basic(0xff3355), 0, r + 0.42, 0));
+  g.add(light);
+  // round windows either side of the door
+  for (const az of [-0.7, 0.7]) {
+    const el = 0.55;
+    const n = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    const w = new THREE.Group();
+    w.position.copy(n).multiplyScalar(r);
+    w.lookAt(n.clone().multiplyScalar(r * 2));
+    w.add(mesh(sharedGeo('winFrame', () => new THREE.TorusGeometry(0.5, 0.09, 8, 20)), trim));
+    const glass = mesh(sharedGeo('winGlass', () => new THREE.CircleGeometry(0.46, 20)), toon(0xfff0a0, { emissive: 0xc0a040, rough: 0.2 }), 0, 0, 0.02);
+    w.add(glass);
+    g.add(w);
+  }
+  // the entrance tunnel
+  const tunnel = new THREE.Group();
+  tunnel.position.set(0, 0, r - 0.6);
+  tunnel.add(mesh(sharedGeo('tunnel', () => new THREE.CylinderGeometry(1.35, 1.35, 1.8, 20, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 0, 0.9)), trim));
+  const frame = mesh(sharedGeo('tunnelFrame', () => new THREE.TorusGeometry(1.35, 0.12, 8, 20, Math.PI)), metal, 0, 0, 1.8);
+  tunnel.add(frame);
+  const door = mesh(sharedGeo('tunnelDoor', () => new THREE.CircleGeometry(1.15, 20, 0, Math.PI)), toon(COLORS.sky, { rough: 0.35, metal: 0.2 }), 0, 0, 1.81);
+  tunnel.add(door);
+  tunnel.add(mesh(sharedGeo('doorLine', () => new THREE.PlaneGeometry(0.05, 1.1)), toon(0x2b6a90), 0, 0.55, 1.82));
+  tunnel.add(mesh(sharedGeo('doorLamp', () => new THREE.SphereGeometry(0.14, 10, 8)), toon(0xfff0a0, { emissive: 0xc0a040 }), 0, 1.5, 1.85));
+  g.add(tunnel);
+  bake(g, `dome${r}|${color}`);
+  g.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+  });
+  return { group: g, light };
+}
+
+/** A supply crate: a rounded box with a dark frame on its edges. */
+export function makeCrate(color: number): THREE.Group {
+  const g = new THREE.Group();
+  g.add(mesh(sharedGeo('crate2', () => new RoundedBoxGeometry(1.4, 1.4, 1.4, 2, 0.08)), toon(color, { rough: 0.55 })));
+  const frame = toon(0x4a4366, { rough: 0.5, metal: 0.2 });
+  for (const y of [-0.64, 0.64]) {
+    for (const s of [-1, 1]) {
+      g.add(mesh(sharedGeo('crateBarX', () => new RoundedBoxGeometry(1.46, 0.15, 0.15, 2, 0.05)), frame, 0, y, s * 0.66));
+      g.add(mesh(sharedGeo('crateBarZ', () => new RoundedBoxGeometry(0.15, 0.15, 1.46, 2, 0.05)), frame, s * 0.66, y, 0));
+    }
+  }
+  for (const [x, z] of [[-0.66, -0.66], [0.66, -0.66], [-0.66, 0.66], [0.66, 0.66]]) g.add(mesh(sharedGeo('cratepost', () => new RoundedBoxGeometry(0.16, 1.4, 0.16, 2, 0.05)), frame, x, 0, z));
+  for (const s of [-1, 1]) g.add(mesh(sharedGeo('crateMark', () => new THREE.CircleGeometry(0.22, 16)), toon(COLORS.white, { rough: 0.5 }), 0, 0, s * 0.711).rotateY(s < 0 ? Math.PI : 0));
+  bake(g, `crate|${color}`);
+  g.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+  });
+  return g;
+}
+
+/** The outpost's radio mast: a tapering pole with rings, struts, a dish with a feed horn, and a light. */
+export function makeMast(): { group: THREE.Group; light: THREE.Mesh } {
+  const g = new THREE.Group();
+  const pole = toon(0xd8d4ee, { rough: 0.35, metal: 0.4 });
+  const metal = toon(0x8a86a0, { rough: 0.35, metal: 0.6 });
+  g.add(mesh(sharedGeo('mast2', () => new THREE.CylinderGeometry(0.22, 0.45, 12, 12)), pole, 0, 6, 0));
+  g.add(mesh(sharedGeo('mastBase', () => new THREE.CylinderGeometry(1.0, 1.2, 0.5, 16)), metal, 0, 0.25, 0));
+  for (const y of [3, 6, 9]) {
+    const ring = mesh(sharedGeo('mastRing', () => new THREE.TorusGeometry(0.4, 0.06, 6, 16)), metal, 0, y, 0);
+    ring.rotation.x = Math.PI / 2;
+    ring.scale.setScalar(1 - y * 0.04);
+    g.add(ring);
+  }
+  for (let i = 0; i < 3; i++) {
+    // three fins bracing the foot of the mast
+    const fin = mesh(sharedGeo('mastFin', () => {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0);
+      sh.lineTo(1.1, 0);
+      sh.lineTo(0, 2.4);
+      sh.closePath();
+      const e = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1 });
+      e.translate(0.2, 0, -0.04);
+      return e;
+    }), metal, 0, 0.3, 0);
+    fin.rotation.y = (i / 3) * Math.PI * 2;
+    g.add(fin);
+  }
+  const dishMat = toon(0xfffffe, { rough: 0.3, metal: 0.2 });
+  dishMat.side = THREE.DoubleSide;
+  const dishG = new THREE.Group();
+  dishG.position.set(0, 11.3, 0);
+  dishG.rotation.x = -0.6;
+  dishG.add(mesh(sharedGeo('bigDish', () => new THREE.SphereGeometry(2.4, 24, 8, 0, Math.PI * 2, 0, Math.PI / 3)), dishMat, 0, 0, 0));
+  dishG.add(mesh(sharedGeo('dishRim', () => new THREE.TorusGeometry(2.08, 0.07, 6, 32)), metal, 0, 1.2, 0).rotateX(Math.PI / 2));
+  dishG.add(mesh(sharedGeo('feedArm', () => new THREE.CylinderGeometry(0.04, 0.04, 1.6, 6)), metal, 0, 1.0, 0));
+  dishG.add(mesh(sharedGeo('feedHorn', () => new THREE.ConeGeometry(0.18, 0.35, 10)), metal, 0, 1.8, 0).rotateX(Math.PI));
+  g.add(dishG);
+  const light = keep(mesh(sphereGeo(0.4), basic(0xff3355), 0, 12.4, 0));
+  g.add(light);
+  bake(g, 'mast');
+  g.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+  });
+  return { group: g, light };
+}
+
+/** Bolt's tent: an A-frame of canvas over poles, with a rolled-up flap and guy lines. */
+export function makeTent(): THREE.Group {
+  const g = new THREE.Group();
+  const canvasM = toon(COLORS.candyYellow, { rough: 0.8 });
+  canvasM.side = THREE.DoubleSide;
+  const W = 2.2;
+  const H = 2.6;
+  const L = 3.6;
+  const sideGeo = sharedGeo('tentSide', () => new THREE.PlaneGeometry(L, Math.hypot(W, H)));
+  for (const s of [-1, 1]) {
+    const p = mesh(sideGeo, canvasM, s * W * 0.5, H * 0.5, 0);
+    p.rotation.set(0, Math.PI / 2, 0);
+    p.rotateX(-s * Math.atan2(W, H));
+    g.add(p);
+  }
+  const back = sharedGeo('tentBack', () => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-W, 0);
+    sh.lineTo(W, 0);
+    sh.lineTo(0, H);
+    sh.closePath();
+    return new THREE.ShapeGeometry(sh);
+  });
+  g.add(mesh(back, toon(0xf0c040, { rough: 0.8 }), 0, 0, -L / 2));
+  const flap = mesh(sharedGeo('tentFlap', () => new THREE.CylinderGeometry(0.16, 0.16, 1.8, 10)), toon(0xf0c040, { rough: 0.8 }), -0.55, 1.6, L / 2);
+  flap.rotation.z = Math.atan2(W, H) - 0.05;
+  g.add(flap);
+  const poleM = toon(0x5a5478, { rough: 0.5, metal: 0.2 });
+  for (const z of [-L / 2, L / 2]) g.add(mesh(sharedGeo('tentPole', () => new THREE.CylinderGeometry(0.05, 0.05, H + 0.3, 6)), poleM, 0, (H + 0.3) / 2, z));
+  const ridge = mesh(sharedGeo('tentRidge', () => new THREE.CylinderGeometry(0.05, 0.05, L + 0.2, 6)), poleM, 0, H, 0);
+  ridge.rotation.x = Math.PI / 2;
+  g.add(ridge);
+  bake(g, 'tent');
   g.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
