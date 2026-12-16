@@ -419,7 +419,8 @@ export function makeShipModel(): ShipModel {
   const hullMat = toon(COLORS.coral, { rough: 0.3, metal: 0.25 }).clone();
   hullMat.onBeforeCompile = toon(COLORS.coral).onBeforeCompile;
   const trim = toon(COLORS.cream);
-  const dark = toon(0x4a4366);
+  const dark = toon(0x4a4366, { rough: 0.5, metal: 0.2 });
+  const glows: THREE.Object3D[] = [];
   const hull = mesh(sharedGeo('shipHull', () => new THREE.CapsuleGeometry(1.15, 2.6, 8, 18).rotateX(Math.PI / 2)), hullMat);
   hull.scale.set(1, 0.8, 1);
   hull.castShadow = true;
@@ -430,44 +431,96 @@ export function makeShipModel(): ShipModel {
   const stripe = mesh(sharedGeo('shipStripe', () => new THREE.TorusGeometry(1.08, 0.14, 8, 24)), trim, 0, 0, 0.4);
   stripe.scale.set(1, 0.82, 1);
   body.add(hull, nose, canopy, stripe);
-  // wings
-  const wingGeo = sharedGeo('wing', () => {
-    const s = new THREE.Shape();
-    s.moveTo(0, 0.9);
-    s.lineTo(3.0, 0.2);
-    s.lineTo(3.1, -0.5);
-    s.lineTo(0, -1.2);
-    const g = new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2 });
+  // panel lines round the hull and a frame round the canopy
+  const metal = toon(0x8a86a0, { rough: 0.35, metal: 0.6 });
+  for (const z of [-1.7, 1.3]) {
+    const ring = mesh(sharedGeo('shipPanel', () => new THREE.TorusGeometry(1.1, 0.035, 6, 32)), dark, 0, 0, z);
+    ring.scale.set(1, 0.82, 1);
+    body.add(ring);
+  }
+  const frame = mesh(sharedGeo('canopyFrame', () => new THREE.TorusGeometry(0.85, 0.05, 6, 28)), trim, 0, 0.62, -0.9);
+  frame.scale.set(0.85, 1.25, 1);
+  frame.rotation.x = Math.PI / 2;
+  body.add(frame);
+  // an antenna with a little light
+  body.add(mesh(sharedGeo('shipAnt', () => new THREE.CylinderGeometry(0.025, 0.035, 0.55, 6).translate(0, 0.27, 0)), metal, 0.35, 0.8, 0.6));
+  const beacon = keep(mesh(sphereGeo(0.07, 10, 8), toon(COLORS.coral, { emissive: 0xc02030 }), 0.35, 1.37, 0.6));
+  body.add(beacon);
+  glows.push(beacon);
+  // wings: swept, thin, with a curved leading edge, a slight upward tilt, and upturned winglets
+  const wingGeo = sharedGeo('wing2', () => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 1.0);
+    sh.bezierCurveTo(1.2, 0.85, 2.4, 0.35, 3.0, -0.05);
+    sh.lineTo(3.05, -0.55);
+    sh.bezierCurveTo(2.2, -0.75, 1.0, -1.1, 0, -1.25);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 3, curveSegments: 16 });
     g.rotateX(Math.PI / 2);
-    g.translate(0, 0.11, 0);
+    g.translate(0, 0.05, 0);
+    return g;
+  });
+  const wingletGeo = sharedGeo('winglet', () => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 0);
+    sh.lineTo(0.55, 0);
+    sh.quadraticCurveTo(0.35, 0.35, 0.0, 0.7);
+    sh.lineTo(-0.15, 0.62);
+    sh.lineTo(-0.2, 0.0);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 });
+    g.rotateY(Math.PI / 2);
     return g;
   });
   for (const side of [-1, 1]) {
-    const w = mesh(wingGeo, trim, side * 0.6, -0.15, 0.6);
+    const w = new THREE.Group();
+    w.position.set(side * 0.6, -0.15, 0.6);
+    w.rotation.z = side * 0.08;
     w.scale.x = side;
-    w.castShadow = true;
-    const tip = mesh(sphereGeo(0.28), toon(COLORS.candyYellow), side * 3.55, -0.12, 0.75);
-    tip.scale.set(0.7, 0.7, 1.6);
-    body.add(w, tip);
+    w.add(mesh(wingGeo, trim));
+    // a stripe in the hull's paint along the trailing edge
+    const strip = mesh(sharedGeo('wingStrip', () => new RoundedBoxGeometry(2.2, 0.06, 0.22, 2, 0.03)), hullMat, 1.7, 0.1, 0.65);
+    strip.rotation.y = 0.2;
+    w.add(strip);
+    const winglet = mesh(wingletGeo, toon(COLORS.sky, { rough: 0.4 }), 3.0, 0.08, 0.3);
+    w.add(winglet);
+    const nav = keep(mesh(sphereGeo(0.09, 10, 8), toon(side < 0 ? 0xff4060 : 0x40ff90, { emissive: side < 0 ? 0xc01030 : 0x10c050 }), 3.06, 0.1, -0.05));
+    w.add(nav);
+    glows.push(nav);
+    body.add(w);
   }
-  const fin = mesh(sharedGeo('fin', () => new THREE.BoxGeometry(0.16, 1.2, 1.3)), toon(COLORS.sky), 0, 1.0, 1.7);
-  fin.rotation.x = 0.35;
-  body.add(fin);
-  // engines and flames
+  const finGeo = sharedGeo('fin2', () => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.9, 0);
+    sh.lineTo(0.75, 0);
+    sh.lineTo(0.95, 1.25);
+    sh.quadraticCurveTo(0.6, 1.3, 0.35, 1.25);
+    sh.quadraticCurveTo(-0.2, 0.5, -0.9, 0);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 3, curveSegments: 12 });
+    g.translate(0, 0, -0.04);
+    g.rotateY(-Math.PI / 2);
+    return g;
+  });
+  body.add(mesh(finGeo, toon(COLORS.sky, { rough: 0.4 }), 0, 0.62, 1.45));
+  // engines: smooth pods with an intake lip, cooling rings, and a metal nozzle round the glow
   const flames: THREE.Mesh[] = [];
-  const glows: THREE.Object3D[] = [];
+  const nozzleMat = toon(0x8a86a0, { rough: 0.34, metal: 0.6 });
+  nozzleMat.side = THREE.DoubleSide;
   const flameGeo = sharedGeo('shipFlame', () => new THREE.ConeGeometry(0.42, 1, 12, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2));
   for (const side of [-1, 1]) {
-    const pod = mesh(sharedGeo('pod', () => new THREE.CylinderGeometry(0.5, 0.42, 1.6, 14).rotateX(Math.PI / 2)), dark, side * 0.85, -0.25, 2.1);
-    const glow = mesh(sphereGeo(0.36), basic(0xffd27a), side * 0.85, -0.25, 2.9);
+    const x = side * 0.85;
+    body.add(mesh(sharedGeo('pod2', () => new THREE.CapsuleGeometry(0.47, 1.1, 6, 24).rotateX(Math.PI / 2)), dark, x, -0.25, 2.0));
+    const lip = mesh(sharedGeo('podLip', () => new THREE.TorusGeometry(0.44, 0.07, 8, 24)), trim, x, -0.25, 1.35);
+    body.add(lip);
+    for (const z of [1.9, 2.15]) body.add(mesh(sharedGeo('podRing', () => new THREE.TorusGeometry(0.49, 0.03, 6, 24)), metal, x, -0.25, z));
+    body.add(mesh(sharedGeo('nozzle2', () => new THREE.CylinderGeometry(0.4, 0.46, 0.35, 24, 1, true).rotateX(Math.PI / 2)), nozzleMat, x, -0.25, 2.75));
+    const glow = keep(mesh(sphereGeo(0.36), basic(0xffd27a), x, -0.25, 2.85));
     glow.scale.set(1, 1, 0.3);
-    const flame = mesh(flameGeo, basic(0xffa040, { transparent: true, opacity: 0.8, additive: true }), side * 0.85, -0.25, 3.0);
+    const flame = keep(mesh(flameGeo, basic(0xffa040, { transparent: true, opacity: 0.8, additive: true }), x, -0.25, 3.0));
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb060, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     halo.scale.setScalar(1.8);
-    halo.position.set(side * 0.85, -0.25, 3.05);
+    halo.position.set(x, -0.25, 3.05);
     flames.push(flame);
     glows.push(glow, halo);
-    body.add(pod, glow, flame, halo);
+    body.add(glow, flame, halo);
   }
   // landing legs (shown when landed)
   const legs: THREE.Group[] = [];
@@ -485,6 +538,8 @@ export function makeShipModel(): ShipModel {
     legs.push(leg);
     body.add(leg);
   }
+  bake(body, 'ship');
+  body.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = true) : undefined));
   return { group, body, flames, glows, legs, cameraOffset: new THREE.Vector3(0, 3.4, 12.5), paint: hullMat };
 }
 
