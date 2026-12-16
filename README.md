@@ -37,6 +37,18 @@ sandstorms every minute or so: the view closes in and the wind pushes you, unles
 the far side of a mesa. In space, the **ring race** loops around Pebble through an asteroid belt
 (fly through the first ring to start; 🥇 38 s, 🥈 52 s, 🥉 75 s).
 
+**Places.** Every landing zone has four or five landmarks spread around the pad, so each direction
+has something to walk to; until you find one, a faint light column marks it. Pebble: the Stargazer
+Dome, Glow Hollow, the Fallen Star, Pip's first lander and the Lookout Spire. Bloom: the Great Tree
+(climb its shelf mushrooms), Bounce Meadow (springy caps up to a floating island), the Singing
+Flowers (each sings a note as you pass) and Mirror Pond. Frost: the Sleeping Giant in the ice, the
+Warm Spring (refills air), the Crystal Tunnel and the Aurora Needle. Dune: the Sand Ship, the Oasis
+(refills air), the Sun Stones, the Glass Field and the Jelly Nursery. Each place has an **echo
+stone** (E: listen): a line of the planet's story, read aloud if that is on, and a small cache of
+crystals, ice or star fruit. Two stones sit up high and need the jetpack. Hearing every stone in the
+system gives the nebula ship paint. Places are listed in the discovery log and counted on the planet
+page.
+
 The quest log (J / View) has the quests, a discovery log with pictures of every creature, plant
 and resource (unknown ones as shadows), a planet page with three stars each (scan all, collect
 all, all quests) and your gear. **Options** (title or pause menu): invert up/down, mouse and stick
@@ -75,7 +87,7 @@ Opened on its own, it saves in the browser as usual.
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # type-check and production build in dist/
-npm test           # scripted Playwright play-through (needs a build and Chromium)
+npm test           # scripted Playwright play-through and the places check (needs a build and Chromium)
 ```
 
 The play-through (`tests/playthrough.mjs`) runs against `npx vite preview --port 4173`: new game

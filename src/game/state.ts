@@ -7,7 +7,7 @@ export type NpcId = 'pip' | 'bolt';
 export const NPC_HOME: Record<NpcId, PlanetId> = { pip: 'pebble', bolt: 'bloom' };
 
 export type UpgradeId = 'boost' | 'tank' | 'suit' | 'superjet';
-export type PaintId = 'coral' | 'sky' | 'mint' | 'grape' | 'sun' | 'gold';
+export type PaintId = 'coral' | 'sky' | 'mint' | 'grape' | 'sun' | 'gold' | 'nebula';
 export type HatId = 'none' | 'antenna' | 'visor' | 'radar' | 'welder' | 'halo';
 
 /** Hat ids before the gear became science fiction (milestone 2 saves). */
@@ -45,6 +45,9 @@ export interface GameState {
   /** Bolt's gear parts found on Dune (indices). */
   gears: number[];
   raceBest: number | null;
+  /** Places found (walked up to) and places whose echo stone was heard. */
+  places: string[];
+  echoes: string[];
 }
 
 export function newState(): GameState {
@@ -73,6 +76,8 @@ export function newState(): GameState {
     sensors: [],
     gears: [],
     raceBest: null,
+    places: [],
+    echoes: [],
   };
 }
 
@@ -356,6 +361,7 @@ export const PAINT_COLORS: Record<PaintId, number> = {
   grape: 0x9b5de5,
   sun: 0xffc93c,
   gold: 0xffd23f,
+  nebula: 0x6a4cff,
 };
 
 export const RECIPES: Recipe[] = [

@@ -221,3 +221,9 @@ button:disabled { opacity: 0.4; }
 .items button.on { background: var(--mint); }
 .items button.cant { opacity: 0.55; }
 .dialog .portrait { transition: background 0.2s; } #dialog.bolt .portrait { background: #3ddc97; } #dialog.bolt .who { color: #1f9e63; }
+
+/* places */
+.places { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.place { background: #fff; border-radius: 16px; padding: 8px 12px; font-size: 17px; }
+.place small { display: block; font-weight: 600; opacity: 0.75; font-size: 14px; }
+.place.unknown { opacity: 0.55; }

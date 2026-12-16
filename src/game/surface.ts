@@ -5,6 +5,7 @@ import { Particles } from './fx';
 import { Bean, makeCreature, makeGear, makeProbe, makeResource, makeSensor, makeShipModel, makeWorkbench, type CreatureModel } from './models';
 import type { NpcId } from './state';
 import { SPECIES, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
+import { animateStone, buildPlaces, hushStone, placeShape, type PlaceCtx, type PlaceDef, type PlaceRt } from './places';
 
 // One planet's landing zone: a bounded heightmap with toon shading, props, wandering creatures,
 // scannable plants, resource nodes, and on Pebble the outpost with Pip.
@@ -143,6 +144,16 @@ export class Surface {
   readonly mesas: { x: number; z: number; r: number }[] = [];
   readonly gears: { idx: number; group: THREE.Group; taken: boolean }[] = [];
   storm: SandStorm | null = null;
+  /** Landmarks with echo stones (see places.ts). */
+  places: PlaceRt[] = [];
+  readonly airSpots: PlaceCtx['airSpots'] = [];
+  readonly bouncePads: PlaceCtx['bouncePads'] = [];
+  private readonly chimes: PlaceCtx['chimes'] = [];
+  private readonly movers: PlaceCtx['movers'] = [];
+  private readonly puffs: PlaceCtx['puffs'] = [];
+  /** Random props stay out of these circles (the places). */
+  private readonly keepOut: { x: number; z: number; r: number }[] = [];
+  private readonly centreH = new Map<string, number>();
   bench: THREE.Vector3 | null = null;
   private wreckSmoke: THREE.Vector3 | null = null;
   private readonly fogBase: [number, number];
@@ -212,6 +223,21 @@ export class Surface {
     this.buildTerrain();
     const rng = new SeededRandom(def.seed * 13 + 1);
     this.buildPad();
+    this.places = buildPlaces(
+      {
+        scene: s,
+        height: (x, z) => this.height(x, z),
+        colliders: this.colliders,
+        airSpots: this.airSpots,
+        bouncePads: this.bouncePads,
+        chimes: this.chimes,
+        movers: this.movers,
+        puffs: this.puffs,
+      },
+      def.id,
+      def.seed,
+    );
+    for (const p of this.places) this.keepOut.push({ x: p.def.x, z: p.def.z, r: p.def.r });
     switch (def.id) {
       case 'pebble':
         this.buildPebble(rng);
@@ -231,8 +257,16 @@ export class Surface {
 
   // ------------------------------------------------------------------ terrain
 
-  /** The shape of the land before grid sampling. */
+  /** The shape of the land before grid sampling, with the places dug or levelled in. */
   private raw(x: number, z: number): number {
+    return placeShape(this.def.id, x, z, this.base(x, z), (p: PlaceDef) => {
+      let h = this.centreH.get(p.id);
+      if (h === undefined) this.centreH.set(p.id, (h = this.base(p.x, p.z)));
+      return h;
+    });
+  }
+
+  private base(x: number, z: number): number {
     const d = this.def;
     const n = this.noise;
     let h = n.fbm(x * d.hillScale, z * d.hillScale, 4) * d.hillAmp;
@@ -365,6 +399,7 @@ export class Surface {
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (this.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + clear)) continue;
+      if (this.keepOut.some((k) => Math.hypot(k.x - x, k.z - z) < k.r + clear)) continue;
       // keep clear of the pad and Pip's houses
       if (Math.hypot(x, z) < minR) continue;
       return { x, z, y: this.height(x, z) };
@@ -852,7 +887,46 @@ export class Surface {
     }
   }
 
-  update(dt: number, time: number, player: THREE.Vector3, focus: THREE.Vector3, camera: THREE.Camera): { geyserLaunch: boolean } {
+  /** Shows which places are already found (no light column) and heard (quiet stone). */
+  markPlaces(seen: string[], heard: string[]): void {
+    for (const p of this.places) {
+      p.beam.visible = !seen.includes(p.def.id);
+      if (heard.includes(p.def.id)) hushStone(p.stone);
+    }
+  }
+
+  private updatePlaces(dt: number, time: number, player: THREE.Vector3): { bounce: boolean; chime: number } {
+    for (const p of this.places) animateStone(p.stone, time + p.def.x);
+    const beamMat = this.places[0]?.beam.material as THREE.MeshBasicMaterial | undefined;
+    if (beamMat) beamMat.opacity = 0.12 + Math.sin(time * 1.5) * 0.05;
+    for (const m of this.movers) {
+      const w = Math.sin(time * 1.2 + m.phase);
+      if (m.kind === 'bob') m.o.position.y = m.base + w * m.amp;
+      else if (m.kind === 'sway') m.o.rotation.z = m.base + w * m.amp;
+      else m.o.rotation.y += dt * m.amp;
+    }
+    for (const f of this.puffs) {
+      if (Math.random() < dt * f.rate) {
+        this._t.set(f.p.x + (Math.random() - 0.5) * 1.5, f.p.y, f.p.z + (Math.random() - 0.5) * 1.5);
+        this.fx.emit(this._t, this._t2.set((Math.random() - 0.5) * 0.6, f.up, (Math.random() - 0.5) * 0.6), f.color, 1.6, 2.2, { grow: 2.2, drag: 0.4 });
+      }
+    }
+    let chime = -1;
+    for (const c of this.chimes) {
+      c.cool = Math.max(0, c.cool - dt);
+      if (c.cool <= 0 && Math.hypot(player.x - c.x, player.z - c.z) < 1.9) {
+        c.cool = 1.2;
+        chime = c.note;
+        c.head.scale.setScalar(1.35);
+      }
+      c.head.scale.setScalar(1 + (c.head.scale.x - 1) * Math.max(0, 1 - dt * 5));
+    }
+    let bounce = false;
+    for (const b of this.bouncePads) if (Math.hypot(player.x - b.x, player.z - b.z) < b.r && Math.abs(player.y - b.top) < 0.3) bounce = true;
+    return { bounce, chime };
+  }
+
+  update(dt: number, time: number, player: THREE.Vector3, focus: THREE.Vector3, camera: THREE.Camera): { geyserLaunch: boolean; bounce: boolean; chime: number } {
     this.sky.position.copy(camera.position);
     (this.sky.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
     if (this.storm && dt > 0) this.updateStorm(dt, focus);
@@ -956,8 +1030,9 @@ export class Surface {
         this.fx.emit(tmp, vel, 0xeaf6ff, 1.2, 1.2, { grow: 1.5 });
       }
     }
+    const pl = this.updatePlaces(dt, time, player);
     this.fx.update(dt);
-    return { geyserLaunch: launch };
+    return { geyserLaunch: launch, bounce: pl.bounce, chime: pl.chime };
   }
 
   /** True when some species on this planet has any scannable left to find. */
@@ -968,6 +1043,7 @@ export class Surface {
   /** Frees the per-visit GPU resources (shared toon materials and cached geometry stay). */
   dispose(): void {
     this.terrain?.geometry.dispose();
+    (this.places[0]?.beam.material as THREE.Material | undefined)?.dispose();
     (this.sky.material as THREE.Material).dispose();
     this.sky.geometry.dispose();
     this.fx.points.geometry.dispose();

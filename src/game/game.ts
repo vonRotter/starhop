@@ -11,6 +11,7 @@ import { itemName, renderCraft, renderLog, type LogTab } from '../ui/menus';
 import { thumbnails } from '../ui/thumbs';
 import { Bean, CHAR_HEIGHT } from './models';
 import { HOSTILE, PLANETS, SPECIES, STORM_RADIUS, SUN_RADIUS, planetById, type PlanetDef, type PlanetId, type ResourceId } from './planets';
+import { PLACES, hushStone, placesOn, type PlaceRt } from './places';
 import { Race, RING_R } from './race';
 import { AIR_FLIGHT, SPACE_FLIGHT, Ship, type FlightParams } from './ship';
 import { Space } from './space';
@@ -447,7 +448,7 @@ export class Game {
     const s = this.state;
     const paint = this.ship.model.paint;
     paint.color.setHex(PAINT_COLORS[s.paint] ?? PAINT_COLORS.coral);
-    paint.emissive.setHex(s.paint === 'gold' ? 0x403000 : 0x000000);
+    paint.emissive.setHex(s.paint === 'gold' ? 0x403000 : s.paint === 'nebula' ? 0x1a0c60 : 0x000000);
     this.bean.setHat(s.hat);
     const tune = (b: FlightParams): FlightParams => ({
       ...b,
@@ -609,6 +610,7 @@ export class Game {
     this.air = 1;
     this.stormPhase = '';
     this.surface = surf;
+    surf.markPlaces(s.places, s.echoes);
     surf.scene.add(this.ship.root, this.beam);
     surf.fx.setViewport(window.innerHeight * this.renderer.getPixelRatio(), this.camera.fov);
     this.camera.far = 1500;
@@ -719,6 +721,13 @@ export class Game {
         this.bean.squash(1.4);
         sfx.geyser();
       }
+      if (res.bounce && this.mode === 'foot' && !this.overlay && this.player.onGround) {
+        this.player.vy = 24;
+        this.player.onGround = false;
+        this.bean.squash(1.5);
+        sfx.bounce();
+      }
+      if (res.chime >= 0 && this.mode === 'foot') sfx.chime(res.chime);
     } else this.space.update(dt, this.time, this.camera);
     const area: MusicArea = this.race.running ? 'race' : this.surface ? this.surface.def.id : 'space';
     setMusic(area);
@@ -1340,6 +1349,7 @@ export class Game {
     this.hud.jet(s.jetpack && (p.jetFuel < 0.999 || p.jetting), p.jetFuel);
 
     this.interact(dt, f.useHeld, f.scanHeld);
+    this.checkPlaces();
     this.updateAirMeter(dt);
 
     // Pip and Bolt turn to watch you
@@ -1361,7 +1371,9 @@ export class Game {
     }
     const p = this.player;
     const nearShip = Math.hypot(p.pos.x - this.ship.pos.x, p.pos.z - this.ship.pos.z) < 7;
-    if (nearShip) this.air = Math.min(1, this.air + dt * 0.5);
+    const warm = surf.airSpots.some((w) => Math.hypot(p.pos.x - w.x, p.pos.z - w.z) < w.r);
+    if (warm && this.air < 0.999) this.hud.status(`♨️ ${t('warmAir')}`);
+    if (nearShip || warm) this.air = Math.min(1, this.air + dt * 0.5);
     else this.air = Math.max(0, this.air - dt / AIR_SECS[s.upgrades.includes('suit') ? 1 : 0]);
     if (this.air < 0.3 && !this.airWarned) {
       this.airWarned = true;
@@ -1431,6 +1443,8 @@ export class Game {
     const npc = surf.npcs.find((n) => near(n.pos, 3.4));
     const geyser = questActive(s, 'b2') ? surf.geysers.findIndex((g, gi) => !s.sensors.includes(gi) && Math.hypot(g.x - p.pos.x, g.z - p.pos.z) < 2.2) : -1;
     const gear = surf.gears.find((g) => !g.taken && near(g.group.position, 2.8));
+    // the echo stone of a place: in reach, or (when it sits up high) right below it
+    const echo = surf.places.find((pl) => near(pl.stonePos, 2.8) || (pl.def.high && !s.echoes.includes(pl.def.id) && Math.hypot(pl.stonePos.x - p.pos.x, pl.stonePos.z - p.pos.z) < 4 && p.pos.y < pl.stonePos.y - 2));
     if (geyser < 0) this.sensorProgress = 0;
     if (npc) {
       prompt = `${use}${t('pTalk')}`;
@@ -1472,6 +1486,12 @@ export class Game {
         this.hud.prompt(null);
         this.hud.scanRing(this.camera, null);
         return this.board();
+      }
+    } else if (echo) {
+      if (echo.def.high && !s.jetpack && p.pos.y < echo.stonePos.y - 2) prompt = `🚀 ${t('needJet')}`;
+      else if (near(echo.stonePos, 2.8)) {
+        prompt = `${use}${t('pEcho')} 🔔`;
+        if (pressed) this.listen(echo);
       }
     } else if (surf.probe && !surf.probe.taken && near(surf.probe.group.position, 3.2)) {
       prompt = `${use}${t('pProbe')}`;
@@ -1562,6 +1582,67 @@ export class Game {
       surf.holdStill = null;
     }
     this.hud.prompt(prompt);
+  }
+
+  /** Walking up to a place finds it: its name, a sound, and its light column goes out. */
+  private checkPlaces(): void {
+    const surf = this.surface!;
+    const s = this.state;
+    const p = this.player.pos;
+    for (const pl of surf.places) {
+      if (s.places.includes(pl.def.id)) continue;
+      if (Math.hypot(p.x - pl.def.x, p.z - pl.def.z) > pl.def.r) continue;
+      s.places.push(pl.def.id);
+      pl.beam.visible = false;
+      sfx.discover();
+      const msg = t('newPlace', { x: `${pl.def.icon} ${t(`place_${pl.def.id}`)}` });
+      this.hud.toast(msg, 3);
+      say(msg);
+      this.save();
+    }
+  }
+
+  /** An echo stone tells a little of the planet's story and gives its cache, once. */
+  private listen(pl: PlaceRt): void {
+    const s = this.state;
+    const surf = this.surface!;
+    const id = pl.def.id;
+    sfx.echo();
+    const lore = t(`lore_${id}`);
+    if (s.echoes.includes(id)) {
+      this.hud.toast(`🔔 ${lore}`, 6);
+      say(lore);
+      return;
+    }
+    s.echoes.push(id);
+    if (!s.places.includes(id)) s.places.push(id);
+    pl.beam.visible = false;
+    const [kind, n] = pl.def.cache;
+    s.inv[kind] += n;
+    this.hud.inventory(s, kind);
+    const gift = t('echoGift', { x: `${n} ${RES_ICON[kind]}` });
+    this.hud.toast(`🔔 ${t(`place_${id}`)}: ${lore} ${gift}`, 7);
+    say(`${lore} ${gift}`);
+    for (let k = 0; k < 30; k++) surf.fx.emit(pl.stonePos.clone().setY(pl.stonePos.y + 1.5), _v2.set(rand(-4, 4), rand(1, 6), rand(-4, 4)), 0x7ff6ff, 1.1, 1.1, { g: 4 });
+    hushStone(pl.stone);
+    const planet = surf.def.id;
+    if (placesOn(planet).every((x) => s.echoes.includes(x.id))) {
+      const msg = t('placesPlanet', { x: t(planet) });
+      setTimeout(() => {
+        sfx.quest();
+        this.hud.toast(msg, 4);
+        say(msg);
+      }, 2500);
+    }
+    if (PLACES.every((x) => s.echoes.includes(x.id)) && !s.paints.includes('nebula')) {
+      s.paints.push('nebula');
+      setTimeout(() => {
+        sfx.medal();
+        this.hud.toast(t('placesAll'), 5);
+        say(t('placesAll'));
+      }, 5000);
+    }
+    this.save();
   }
 
   private gather(n: ResourceNode, dt: number): void {
@@ -1776,6 +1857,20 @@ export class Game {
           .slice(0, 3)
           .forEach(({ g, d }) => markers.push({ pos: new THREE.Vector3(g.x, g.y + 2.5, g.z), label: '📍', sub: `${Math.round(d)} m`, color: '#3ddc97' }));
       }
+      // places: the two nearest not yet found, and echo stones not yet heard nearby
+      const pp = this.player.pos;
+      surf.places
+        .filter((pl) => !s.places.includes(pl.def.id))
+        .map((pl) => ({ pl, d: Math.hypot(pl.def.x - pp.x, pl.def.z - pp.z) }))
+        .filter((x) => x.d < 140)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 2)
+        .forEach(({ pl, d }) => markers.push({ pos: new THREE.Vector3(pl.def.x, surf.height(pl.def.x, pl.def.z) + 6, pl.def.z), label: '❔', sub: `${Math.round(d)} m`, color: '#bff6ff' }));
+      for (const pl of surf.places) {
+        if (!s.places.includes(pl.def.id) || s.echoes.includes(pl.def.id)) continue;
+        const d = pl.stonePos.distanceTo(pp);
+        if (d > 4 && d < 60) markers.push({ pos: pl.stonePos.clone().setY(pl.stonePos.y + 2.8), label: '🔔', sub: `${Math.round(d)} m`, color: '#7ff6ff' });
+      }
       if (surf.probe && !surf.probe.taken) markers.push({ pos: surf.probe.group.position.clone().setY(surf.probe.group.position.y + 2), label: '📡', sub: `${Math.round(surf.probe.group.position.distanceTo(this.player.pos))} m`, color: '#ff5d73', target: true });
       const rows: [string, string][] =
         dev === 'gamepad'
@@ -1866,6 +1961,11 @@ export class Game {
           pos = this.ship.pos.clone();
           dist = 3.6;
         } else if (what === 'probe') pos = surf.probe?.group.position ?? null;
+        else if (what.startsWith('place:')) {
+          const pl = surf.places.find((x) => x.def.id === what.slice(6));
+          pos = pl ? pl.stonePos.clone() : null;
+          dist = 1.8;
+        }
         else if (SPECIES.some((x) => x.id === what)) {
           const c = surf.scannables.find((x) => x.species === what);
           pos = c ? c.obj.position.clone() : null;
@@ -1883,6 +1983,29 @@ export class Game {
         this.footYaw = Math.atan2(pos.x - this.player.pos.x, pos.z - this.player.pos.z);
         this.footPitch = 0.2;
         this.camera.position.set(this.player.pos.x - Math.sin(this.footYaw) * 7, this.player.pos.y + 3, this.player.pos.z - Math.cos(this.footYaw) * 7);
+        return true;
+      },
+      places: () => ({
+        here: this.surface?.places.map((p) => p.def.id) ?? [],
+        seen: [...this.state.places],
+        heard: [...this.state.echoes],
+        warm: this.surface?.airSpots.length ?? 0,
+        pads: this.surface?.bouncePads.map((b) => ({ x: b.x, z: b.z, top: b.top })) ?? [],
+        paints: [...this.state.paints],
+        centres: this.surface?.places.map((p) => ({ id: p.def.id, x: p.def.x, z: p.def.z, high: !!p.def.high })) ?? [],
+      }),
+      /** Puts the astronaut at (x, z) on the ground. */
+      goTo: (x: number, z: number, lookX?: number, lookZ?: number) => {
+        const surf = this.surface;
+        if (!surf || this.mode !== 'foot') return false;
+        this.player.pos.set(x, 0, z);
+        this.player.pos.y = surf.groundAt(x, z, 500);
+        this.player.vx = this.player.vz = this.player.vy = 0;
+        if (lookX !== undefined && lookZ !== undefined) {
+          this.footYaw = Math.atan2(lookX - x, lookZ - z);
+          this.footPitch = 0.15;
+          this.camera.position.set(x - Math.sin(this.footYaw) * 7, this.player.pos.y + 3, z - Math.cos(this.footYaw) * 7);
+        }
         return true;
       },
       speciesHere: () => this.surface?.speciesHere().filter((x) => SPECIES.find((y) => y.id === x)?.kind === 'creature') ?? [],

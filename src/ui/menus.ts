@@ -1,5 +1,6 @@
 import { t } from '../core/i18n';
 import { NODE_COUNT, PLANETS, SPECIES, type PlanetId, type ResourceId } from '../game/planets';
+import { placesOn } from '../game/places';
 import { NPC_HOME, QUESTS, RACE_MEDALS, RECIPES, canAfford, owns, questDone, type GameState, type NpcId, type Recipe } from '../game/state';
 
 export type LogTab = 'quests' | 'finds' | 'planets' | 'gear';
@@ -53,6 +54,14 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
         html += `<div class="find${known ? '' : ' unknown'}" data-sp="${sp.id}">${img(sp.id) || `<div class="blob" style="background:${css(sp.color)}"></div>`}${known ? t(sp.id) : t('unknown')}<small>${sp.kind === 'creature' ? '🐾' : '🌱'}</small></div>`;
       }
     }
+    html += `</div><h3>${t('places')}</h3><div class="places">`;
+    for (const p of PLANETS) {
+      for (const pl of placesOn(p.id)) {
+        const heard = s.echoes.includes(pl.id);
+        const seen = heard || s.places.includes(pl.id);
+        html += `<div class="place${seen ? '' : ' unknown'}"><b>${seen ? `${pl.icon} ${t(`place_${pl.id}`)}` : `❔ ${t('placeUnknown')}`}</b><small>${t(p.id)}${heard ? ` · ${t(`lore_${pl.id}`)}` : seen ? ' · 🔔 …' : ''}</small></div>`;
+      }
+    }
     html += `</div><h3>${t('resources')}</h3><div class="res">`;
     for (const r of ['crystal', 'ice', 'fruit'] as ResourceId[]) {
       html += `<div class="find">${img(r)}${RES_ICON[r]} ${t(r)} · ${s.inv[r]}<small>${t(`uses${cap(r)}`)}</small></div>`;
@@ -65,7 +74,7 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
       const [a, b, c] = planetStars(s, p.id);
       const star = (on: boolean): string => `<span class="${on ? '' : 'off'}">⭐</span>`;
       const seen = s.visited.includes(p.id);
-      html += `<div class="pcard"><div class="dot" style="background:${css(p.atmosphere)}"></div><div>${t(p.id)}${seen ? '' : ' 🔒'}<small>${t(`${p.id}Desc`)}</small><small>🔍 ${t('starScan')} ${a ? '✓' : ''} · 🧺 ${t('starCollect')} ${b ? '✓' : ''} · 💬 ${t('starQuests')} ${c ? '✓' : ''}</small></div><div class="stars">${star(a)}${star(b)}${star(c)}</div></div>`;
+      html += `<div class="pcard"><div class="dot" style="background:${css(p.atmosphere)}"></div><div>${t(p.id)}${seen ? '' : ' 🔒'}<small>${t(`${p.id}Desc`)}</small><small>🔍 ${t('starScan')} ${a ? '✓' : ''} · 🧺 ${t('starCollect')} ${b ? '✓' : ''} · 💬 ${t('starQuests')} ${c ? '✓' : ''}</small><small>📍 ${t('placesCount', { n: placesOn(p.id).filter((x) => s.echoes.includes(x.id)).length, m: placesOn(p.id).length })}</small></div><div class="stars">${star(a)}${star(b)}${star(c)}</div></div>`;
     }
     return html;
   }
@@ -121,6 +130,7 @@ export function renderCraft(s: GameState, paintCss: (id: string) => string): str
   html += btn('paint', 'coral', '🎨');
   for (const r of RECIPES.filter((x) => x.kind === 'paint')) html += btn('paint', r.id, r.icon, r);
   if (s.paints.includes('gold')) html += btn('paint', 'gold', '🎨');
+  if (s.paints.includes('nebula')) html += btn('paint', 'nebula', '🎨');
   html += `</div><h3>${t('benchHats')}</h3><div class="items">`;
   html += btn('hat', 'none', '🙂');
   for (const r of RECIPES.filter((x) => x.kind === 'hat')) html += btn('hat', r.id, r.icon, r);

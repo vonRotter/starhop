@@ -71,6 +71,23 @@ export const sfx = {
     [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.25, 'triangle', 0.25, 0, i * 0.11));
   },
   deny: () => tone(200, 0.25, 'square', 0.12, -60),
+  /** A new place: a short rising call. */
+  discover: () => {
+    [392, 523, 659].forEach((f, i) => tone(f, 0.35, 'sine', 0.22, 0, i * 0.12));
+  },
+  /** An echo stone: a soft bell with a long tail. */
+  echo: () => {
+    tone(784, 1.4, 'sine', 0.22);
+    tone(1176, 1.1, 'sine', 0.12, 0, 0.05);
+    tone(1568, 0.8, 'sine', 0.06, 0, 0.1);
+  },
+  bounce: () => tone(220, 0.35, 'sine', 0.3, 500),
+  /** One of the singing flowers: a pentatonic note. */
+  chime: (i: number) => {
+    const f = [523, 587, 659, 784, 880, 1046, 1175, 1318][i % 8];
+    tone(f, 0.8, 'sine', 0.2);
+    tone(f * 2, 0.4, 'triangle', 0.05);
+  },
   geyser: () => noise(0.9, 0.25, 1500, 400),
   ring: () => {
     tone(988, 0.12, 'triangle', 0.25);
