@@ -1,8 +1,9 @@
 // Quick look: title, new game on Pebble, screenshots and console errors.
 import { chromium } from 'playwright';
+import { chromePath } from './chrome.mjs';
 const URL = process.env.URL ?? 'http://localhost:4173/';
 const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
+  executablePath: chromePath(),
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });

@@ -1,9 +1,10 @@
 // Screenshots of every planet surface (visual check) plus console errors.
 import { chromium } from 'playwright';
+import { chromePath } from './chrome.mjs';
 const BASE = process.env.URL ?? 'http://localhost:4173/';
 const SHOTS = new URL('./shots/', import.meta.url).pathname;
 const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
+  executablePath: chromePath(),
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });

@@ -41,6 +41,7 @@ html, body {
 #tracker h4 { margin: 0 0 4px; font-size: 17px; color: var(--grape); }
 #tracker .obj { font-size: 17px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
 #tracker .obj.done { color: #1f9e63; }
+#tracker .obj.go { color: #7b3ff2; }
 #tracker .ready { color: var(--coral); font-weight: 700; }
 #flight {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);

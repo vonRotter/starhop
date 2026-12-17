@@ -1874,7 +1874,7 @@ export class Game {
       } else {
         const surf = this.surface!;
         alt = ship.pos.y - surf.height(ship.pos.x, ship.pos.z);
-        markers.push({ pos: _v.set(0, 2, 0).clone(), label: 'H', sub: t('landHere'), color: '#ffd23f', target: s.target === surf.def.id });
+        markers.push({ pos: _v.set(0, 2, 0).clone(), label: '🛬', sub: t('landHere'), color: '#ffd23f', target: s.target === surf.def.id });
         if (surf.probe && !surf.probe.taken) markers.push({ pos: surf.probe.group.position, label: '📡', sub: t('probe'), color: '#ff5d73' });
         if (s.target !== surf.def.id) tgt = `▲ ${t('flyUp')}`;
       }
@@ -1906,7 +1906,12 @@ export class Game {
       if (this.mode === 'space' && s.hyperdrive) rows.push([k('H', 'RB'), t('cHyper')]);
       rows.push([k('J', 'View'), t('cLog')], [k('Esc', 'Start'), t('cPause')]);
       this.hud.controls(rows);
-      if (this.mode === 'space') this.hud.prompt(null);
+      // On the way to a planet you have not been to yet (or off the planet you want), point at
+      // the autopilot; over the planet you want, at landing.
+      const elsewhere = this.mode === 'space' || s.target !== this.surface?.def.id;
+      const autoHint = !this.autopilot && !this.autoLand && !this.race.running && elsewhere && (this.mode === 'air' || !s.visited.includes(s.target));
+      if (autoHint) this.hud.prompt(`${k('Z', 'B')}${t('autoTo', { p: t(s.target) })}`, true);
+      else if (this.mode === 'space') this.hud.prompt(null);
       else if (!this.autoLand && this.takeoff <= 0 && alt !== null && alt < 70) this.hud.prompt(`${k('L', 'X')}${t('cLand')}`, true);
       else this.hud.prompt(null);
       this.hud.scanRing(this.camera, null);
@@ -2031,7 +2036,8 @@ export class Game {
         } else if (what === 'ice-patch') {
           const ip = surf.icePatches[0];
           pos = ip ? new THREE.Vector3(ip.x, 0, ip.z) : null;
-          dist = 0.5;
+          // at the patch's edge, facing across it, so a walk forward stays on the ice
+          dist = ip ? ip.r * 0.8 : 0.5;
         } else if (what === 'ship') {
           pos = this.ship.pos.clone();
           dist = 3.6;
@@ -2152,6 +2158,18 @@ export class Game {
       thumbs: () => Object.keys(thumbnails(this.renderer)).length,
       bean: () => this.bean.group.position.toArray(),
       charHeight: CHAR_HEIGHT * BEAN_SCALE,
+      /** Debug: what is drawn under a screen point (names and colours of the hit objects). */
+      pick: (x: number, y: number) => {
+        const sc = this.surface?.scene ?? this.space.scene;
+        const rc = new THREE.Raycaster();
+        rc.setFromCamera(new THREE.Vector2((x / window.innerWidth) * 2 - 1, 1 - (y / window.innerHeight) * 2), this.camera);
+        return rc.intersectObjects(sc.children, true).slice(0, 5).map((h) => {
+          const m = (h.object as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          let path = '';
+          for (let o: THREE.Object3D | null = h.object; o && o !== sc; o = o.parent) path = `${o.type}:${o.name}/` + path;
+          return { d: Math.round(h.distance * 10) / 10, path, color: m?.color?.getHexString?.() };
+        });
+      },
       setSpeed: (n: number) => {
         this.substeps = Math.max(1, Math.round(n));
       },

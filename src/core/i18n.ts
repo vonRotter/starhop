@@ -64,6 +64,8 @@ const S: Record<string, [string, string]> = {
   autopilotOn: ['Autopilot', 'Autopilot'],
   target: ['Target', 'Mål'],
   flyUp: ['Fly up to go to space', 'Fly opp for å dra ut i rommet'],
+  oFlyTo: ['Get in your ship and fly to {p}', 'Sett deg i skipet og fly til {p}'],
+  autoTo: ['Autopilot to {p}', 'Autopilot til {p}'],
   edge: ['Turn back!', 'Snu!'],
   entering: ['Landing on {p}', 'Lander på {p}'],
   leaving: ['Off to space!', 'Ut i rommet!'],

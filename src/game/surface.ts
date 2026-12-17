@@ -551,7 +551,11 @@ export class Surface {
     }
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      const l = mesh(sphereGeo(0.25, 10, 8), basic(0x7fffd4), Math.cos(a) * 7.8, 0.45, Math.sin(a) * 7.8);
+      // a small lamp on a dark post at the pad's rim (a bare glowing ball read as a green blob)
+      const lx = Math.cos(a) * 7.7;
+      const lz = Math.sin(a) * 7.7;
+      g.add(mesh(sharedGeo('padLampPost', () => new THREE.CylinderGeometry(0.22, 0.3, 0.7, 10)), toon(0x4a4466), lx, 0.35, lz));
+      const l = mesh(sphereGeo(0.16, 10, 8), basic(0x7fffd4), lx, 0.78, lz);
       this.blinkers.push(l);
       g.add(l);
     }

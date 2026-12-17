@@ -78,6 +78,8 @@ export class Hud {
       const q = currentQuest(s, npc);
       if (!q || !s.npc[npc].acc) continue;
       html += `<h4>${t(q.title)}</h4>`;
+      // the work happens on another planet: say how to get there first
+      if (q.planet !== 'pebble' && s.where !== q.planet && !questReady(s, npc)) html += `<div class="obj go">🚀 ${t('oFlyTo', { p: t(q.planet) })}</div>`;
       for (const o of q.objectives(s)) {
         const done = o.have >= o.need;
         html += `<div class="obj${done ? ' done' : ''}">${o.icon} ${t(o.label)} ${o.need > 1 ? `${o.have}/${o.need}` : ''} ${done ? '✓' : ''}</div>`;
@@ -202,12 +204,15 @@ export class Hud {
       el.style.display = 'block';
       _v.copy(m.pos).applyMatrix4(camera.matrixWorldInverse);
       const behind = _v.z > 0;
+      const viewX = _v.x;
       _v.applyMatrix4(camera.projectionMatrix);
       let x = (_v.x + 1) / 2;
       let y = (1 - _v.y) / 2;
       if (behind) {
-        x = 1 - x;
-        y = 1 - y;
+        // behind the camera: to the left or right edge (never the bottom centre, where the
+        // action prompt is and where it looked like a thing on the ground)
+        x = viewX < 0 ? 0 : 1;
+        y = Math.max(0.2, Math.min(0.7, 1 - y));
       }
       const off = behind || x < 0.04 || x > 0.96 || y < 0.06 || y > 0.94;
       if (off) {
