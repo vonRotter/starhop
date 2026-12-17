@@ -99,7 +99,9 @@ software rendering; the numbers only compare the levels.
 | Quest log / pause / read aloud | J / Esc / V | View or Y / Start |
 
 Fly into a planet's glow to land on it; fly up high to go back to space. The autopilot flies to
-the target planet and lands on its pad, or climbs back to space if the target is another planet.
+the target planet and lands on its pad, or climbs back to space if the target is another planet. Z
+again, or steering by hand, turns it off (the ship eases back to a calm cruise); Z or a firm push on
+the stick also stops the ship landing by itself.
 
 ## Couch Party Island
 
@@ -122,7 +124,8 @@ reload and Continue, quest log, Norwegian, a fake gamepad, and with `FULL=1` als
 (jetpack, hyperjump, the probe). Then milestone 2 in a second profile: a milestone-1 save continues
 (save migration), options, Bolt's four quests, crafting, geyser sensors, ice, running out of air,
 the ring race, gears and a sandstorm with shelter, Pip's star party, log pictures and a reload.
-`ONLY_M2=1` runs just that part, `SKIP_M2=1` leaves it out. It fails on any console error or
+`ONLY_M2=1` runs just that part, `SKIP_M2=1` leaves it out. `tests/autopilot.mjs` checks that the autopilot and
+auto-landing hand control back (Z, steering) and that their messages go away. It fails on any console error or
 warning. `tests/planets.mjs` takes screenshots of every planet. Set `CHROME` to the Chromium binary if it is not at
 `/opt/pw-browsers/...`.
 

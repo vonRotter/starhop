@@ -32,7 +32,7 @@ export class Hud {
   private readonly root = $('hud');
   private readonly markersEl = $('markers');
   private readonly markerPool: HTMLDivElement[] = [];
-  private toastTimer = 0;
+  /** When the toast goes away (performance.now() ms; 0 = no toast showing). */
   private toastUntil = 0;
   private lastInv = '';
   private lastTracker = '';
@@ -49,17 +49,20 @@ export class Hud {
     el.classList.toggle('long', text.length > 48);
     // real time, so a slow computer does not keep it on screen for longer
     this.toastUntil = performance.now() + secs * 1000;
-    this.toastTimer = secs;
   }
 
-  update(dt: number): void {
-    if (this.toastTimer > 0) {
-      this.toastTimer -= dt;
-      if (performance.now() >= this.toastUntil) {
-        this.toastTimer = 0;
-        $('toast').classList.remove('on');
-      }
+  /** Takes the toast away once its time is up (real time only: counting game time as well left it up for good when the two disagreed). */
+  update(_dt: number): void {
+    if (this.toastUntil > 0 && performance.now() >= this.toastUntil) {
+      this.toastUntil = 0;
+      $('toast').classList.remove('on');
     }
+  }
+
+  /** The toast's text while it shows, else null (for tests). */
+  toastText(): string | null {
+    const el = $('toast');
+    return el.classList.contains('on') ? el.textContent : null;
   }
 
   inventory(s: GameState, bump?: ResourceId): void {

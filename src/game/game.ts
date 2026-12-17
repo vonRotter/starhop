@@ -138,6 +138,8 @@ export class Game {
   private sensorProgress = 0;
   private stormPhase = '';
   private landCam = 0;
+  /** How long the stick has been pushed firmly while landing by itself. */
+  private landHold = 0;
   private cine = 0;
   private optionsFrom: Overlay = 'title';
   private quality: Quality = 'high';
@@ -901,9 +903,8 @@ export class Game {
     const f = this.input.readFlight();
     const c = this.ship.controls;
     const manual = Math.abs(f.pitch) > 0.2 || Math.abs(f.yaw) > 0.2 || Math.abs(f.roll) > 0.3 || f.slide;
-    if (this.autopilot && manual) {
-      this.autopilot = false;
-    }
+    // steering by hand takes over from the autopilot (and says so)
+    if (this.autopilot && manual) this.setAutopilot(false);
     c.pitch = f.pitch;
     c.yaw = f.yaw;
     c.roll = f.roll;
@@ -1073,7 +1074,10 @@ export class Game {
     const g = surf.globe;
     const i = this.input;
     if (i.pressed('target')) this.cycleTarget();
-    if (i.pressed('autopilot') && !this.autoLand) this.setAutopilot(!this.autopilot);
+    if (i.pressed('autopilot')) {
+      if (this.autoLand) this.cancelAutoLand();
+      else this.setAutopilot(!this.autopilot);
+    }
     if (i.pressed('hyper')) this.hud.toast(t('flyUp'));
     const up = surf.up(s.pos, _v3);
     if (this.takeoff > 0) {
@@ -1086,7 +1090,7 @@ export class Game {
         s.forward(s.vel).multiplyScalar(8);
         s.controls.throttle = 0.35;
       }
-    } else if (this.autoLand) {
+    } else if (this.autoLand && !this.takeBackControl(dt)) {
       this.updateAutoLand(dt);
     } else {
       const manual = this.pilot(dt);
@@ -1170,6 +1174,38 @@ export class Game {
     this.autoLand = { at, n: surf.up(at), a: surf.alt(at), phase: 'move' };
     this.landCam = 0;
     this.autopilot = false;
+  }
+
+  /** While landing by itself: a firm push on the stick, held a moment (a nudge does not count), stops the landing. */
+  private takeBackControl(dt: number): boolean {
+    const f = this.input.readFlight();
+    const firm = Math.abs(f.pitch) > 0.6 || Math.abs(f.yaw) > 0.6;
+    this.landHold = firm ? this.landHold + dt : 0;
+    if (this.landHold < 0.25) return false;
+    this.cancelAutoLand();
+    return true;
+  }
+
+  /** Stops setting down and gives the ship back to the player, flying on gently from where it is. */
+  private cancelAutoLand(): void {
+    const s = this.ship;
+    const surf = this.surface!;
+    this.autoLand = null;
+    this.landHold = 0;
+    this.landCam = 0;
+    this.autopilot = false;
+    const up = surf.up(s.pos, _v3);
+    // keep clear of the ground, and keep a little way on so it flies
+    const gh = surf.heightUnder(s.pos);
+    if (surf.alt(s.pos) < gh + 4) surf.globe.setAlt(s.pos, gh + 4);
+    s.forward(_v);
+    _v.addScaledVector(up, -_v.dot(up));
+    if (_v.lengthSq() < 1e-6) this.wv(0, 0, -1, _v);
+    if (s.vel.length() < 8) s.vel.copy(_v.normalize()).multiplyScalar(8).addScaledVector(up, 2);
+    s.angVel.set(0, 0, 0);
+    s.controls.throttle = 0.35;
+    s.controls.boost = false;
+    this.hud.toast(`■ ${t('landingOff')}`, 1.8);
   }
 
   private updateAutoLand(dt: number): void {
@@ -1301,8 +1337,20 @@ export class Game {
         return;
       }
     }
+    const was = this.autopilot;
     this.autopilot = on;
     this.hud.toast(on ? `▶ ${t('autopilotOn')}` : `■ ${t('autopilotOn')}`, 1.5);
+    if (was && !on) this.calmDown();
+  }
+
+  /**
+   * Handing back to the player: ease off the full throttle and boost the autopilot left set, so
+   * the ship cruises calmly instead of racing on as if it were still flying itself.
+   */
+  private calmDown(): void {
+    const c = this.ship.controls;
+    c.throttle = Math.min(c.throttle, 0.5);
+    c.boost = false;
   }
 
   private cycleTarget(): void {
@@ -2151,6 +2199,9 @@ export class Game {
         nodes: this.surface?.resources.length ?? 0,
         overlayVisible: OVERLAYS.filter((o) => $(o).classList.contains('visible')),
         autopilot: this.autopilot,
+        autoLand: !!this.autoLand,
+        throttle: Math.round(this.ship.controls.throttle * 100) / 100,
+        toast: this.hud.toastText(),
         fading: !!this.fade,
         landed: this.ship.landed,
         target: this.state.target,
