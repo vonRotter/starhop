@@ -103,9 +103,10 @@ export class Ship {
     return out.set(0, 1, 0).applyQuaternion(this.quat);
   }
 
-  placeAt(p: THREE.Vector3, lookAt: THREE.Vector3, speed: number): void {
+  /** Puts the ship at p, nose towards lookAt; `up` is which way is up there (on a round planet, the ground's up). */
+  placeAt(p: THREE.Vector3, lookAt: THREE.Vector3, speed: number, up = new THREE.Vector3(0, 1, 0)): void {
     this.pos.copy(p);
-    const m = new THREE.Matrix4().lookAt(p, lookAt, new THREE.Vector3(0, 1, 0));
+    const m = new THREE.Matrix4().lookAt(p, lookAt, up);
     this.quat.setFromRotationMatrix(m);
     this.forward(this.vel).multiplyScalar(speed);
     this.angVel.set(0, 0, 0);

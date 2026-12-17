@@ -16,7 +16,8 @@ import { PLACES, hushStone, placesOn, type PlaceRt } from './places';
 import { Race, RING_R } from './race';
 import { AIR_FLIGHT, SPACE_FLIGHT, Ship, type FlightParams } from './ship';
 import { Space } from './space';
-import { CEILING, FLY_RADIUS, Surface, WALK_RADIUS, type ResourceNode, type Scannable } from './surface';
+import { Globe } from './globe';
+import { CEILING, Surface, type ResourceNode, type Scannable } from './surface';
 import {
   NPC_HOME,
   PAINT_COLORS,
@@ -54,6 +55,9 @@ const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _qi = new THREE.Quaternion();
+const _fq = new THREE.Quaternion();
+const _fu = new THREE.Vector3();
+const _w = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Ship centre height above the ground when standing on its legs. */
@@ -69,9 +73,10 @@ interface Fade {
 }
 
 interface AutoLand {
-  x: number;
-  z: number;
-  y: number;
+  /** Where the ship will stand (world), its up, and its height above the base radius. */
+  at: THREE.Vector3;
+  n: THREE.Vector3;
+  a: number;
   phase: 'move' | 'down';
 }
 
@@ -108,7 +113,14 @@ export class Game {
   private readonly beam: THREE.Mesh;
   private saveTimer = 0;
   private stormCooldown = 0;
-  private edgeCooldown = 0;
+  /**
+   * The view frame on a round planet: its +y is the ground's up where the player (or the ship)
+   * is, and it is carried along as they move. Walking "straight" in it follows a great circle,
+   * so you come back to where you started. The player's velocity and facing live in it.
+   */
+  private readonly frameQ = new THREE.Quaternion();
+  private readonly frameUp = new THREE.Vector3(0, 1, 0);
+  private readonly frameInv = new THREE.Quaternion();
   private npcReady: Record<NpcId, boolean> = { pip: false, bolt: false };
   private logTab: LogTab = 'quests';
   private titleAngle = 0;
@@ -156,6 +168,7 @@ export class Game {
     this.space.scene.userData.env = this.envFor('space');
     this.input = new Input(this.renderer.domElement);
     this.bean.group.scale.setScalar(BEAN_SCALE);
+    this.bean.frame = this.frameQ;
     this.beam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.05, 0.05, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x4cfcd2, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -544,9 +557,9 @@ export class Game {
     this.startPlaying();
     this.enterSurface('pebble', 'landed');
     // stand facing Pip
-    this.player.pos.set(3, 0, 9);
-    this.player.pos.y = this.surface!.height(3, 9);
-    this.footYaw = Math.atan2(this.surface!.pipPos.x - 3, this.surface!.pipPos.z - 9);
+    this.padPoint(3, 9, undefined, this.player.pos);
+    this.carryFrame(this.player.pos);
+    this.footYaw = this.yawTo(this.surface!.pipPos);
     this.save();
     this.hud.toast(t('talkToPip'), 4);
     say(t('talkToPip'));
@@ -597,7 +610,8 @@ export class Game {
       s.shipQuat = [this.ship.quat.x, this.ship.quat.y, this.ship.quat.z, this.ship.quat.w];
     } else if (this.surface && (this.mode === 'foot' || this.mode === 'air')) {
       s.where = this.surface.def.id;
-      s.land = [this.ship.pos.x, this.ship.pos.z];
+      const m = this.surface.globe.toMap(this.ship.pos, _v);
+      s.land = [m.x, m.z];
     }
     saveState(s);
   }
@@ -672,19 +686,25 @@ export class Game {
     this.ship.params = this.airParams;
     if (!s.visited.includes(id)) s.visited.push(id);
     s.where = id;
+    this.frameQ.identity();
+    this.frameUp.set(0, 1, 0);
+    this.frameInv.identity();
     if (how === 'fly') {
+      // come in high over the pad from the side you arrived on
       const a = Math.atan2(this.ship.pos.z - def.pos.z, this.ship.pos.x - def.pos.x);
-      const p = new THREE.Vector3(Math.cos(a) * 140, 120, Math.sin(a) * 140);
+      const p = this.padPoint(Math.cos(a) * 140, Math.sin(a) * 140, 120);
       this.ship.landed = false;
-      this.ship.placeAt(p, new THREE.Vector3(0, 70, 0), 40);
+      this.ship.placeAt(p, this.padPoint(0, 0, 70), 40, surf.up(p));
       this.camQuat.copy(this.ship.quat);
+      this.carryFrame(p);
       this.mode = 'air';
     } else {
       let [x, z] = s.land;
-      if (Math.hypot(x, z) > WALK_RADIUS - 10) [x, z] = [0, 0];
+      // a saved spot is a map point round the pad; one right at the far pole is ambiguous
+      if (!(Math.hypot(x, z) < Math.PI * surf.globe.r * 0.95)) [x, z] = [0, 0];
       const spot = this.clearSpot(x, z);
-      this.ship.pos.set(spot.x, spot.y, spot.z);
-      this.ship.quat.setFromAxisAngle(UP, 0.6);
+      this.ship.pos.copy(spot);
+      this.ship.quat.setFromAxisAngle(UP, 0.6).premultiply(_q.setFromUnitVectors(UP, surf.up(spot)));
       this.ship.vel.set(0, 0, 0);
       this.ship.angVel.set(0, 0, 0);
       this.ship.landed = true;
@@ -693,18 +713,61 @@ export class Game {
     }
   }
 
-  /** A landing spot near (x, z) that is not inside a rock or tree. */
+  /** A landing spot (world point of the ship's centre) near map point (x, z), not inside a rock or tree. */
   private clearSpot(x: number, z: number): THREE.Vector3 {
     const surf = this.surface!;
     const onPad = Math.hypot(x, z) < 9;
-    if (onPad) return new THREE.Vector3(0, PAD_TOP + LAND_H, 0);
-    const p = new THREE.Vector3(x, 0, z);
-    for (let k = 0; k < 4; k++) {
-      p.y = -100;
-      surf.collide(p, 3.5, 1000);
+    if (onPad) return this.padPoint(0, 0, PAD_TOP + LAND_H);
+    const p = this.padPoint(x, z, -100);
+    for (let k = 0; k < 4; k++) surf.collideP(p, 3.5, 1000);
+    return surf.globe.setAlt(p, surf.heightUnder(p) + LAND_H);
+  }
+
+  /** World point over map point (x, z) round the pad: at height y, or on the ground. */
+  private padPoint(x: number, z: number, y?: number, out = new THREE.Vector3()): THREE.Vector3 {
+    const g = this.surface!.globe;
+    if (y === undefined) {
+      g.dirOf(g.pad, x, z, out);
+      y = g.heightAt(out);
     }
-    p.y = surf.height(p.x, p.z) + LAND_H;
-    return p;
+    return g.toWorld(g.pad, x, y, z, out);
+  }
+
+  /** Carries the view frame along to the ground's up under p. */
+  private carryFrame(p: THREE.Vector3): void {
+    const up = this.surface!.up(p, _fu);
+    if (up.dot(this.frameUp) > 1 - 1e-12) return;
+    _fq.setFromUnitVectors(this.frameUp, up);
+    this.frameQ.premultiply(_fq).normalize();
+    this.frameUp.copy(up);
+    this.frameInv.copy(this.frameQ).invert();
+  }
+
+  /** A vector given in the view frame (x right-ish, y up, z ahead-ish), in world space. */
+  private wv(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.set(x, y, z).applyQuaternion(this.frameQ);
+  }
+
+  /** A world vector in the view frame. */
+  private lv(v: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(v).applyQuaternion(this.frameInv);
+  }
+
+  /** The yaw (in the view frame) that faces from the player towards world point q. */
+  private yawTo(q: THREE.Vector3): number {
+    const d = this.lv(_w.subVectors(q, this.player.pos), _w);
+    return Math.atan2(d.x, d.z);
+  }
+
+  /** Turns the astronaut to look at world point q. */
+  private faceTo(q: THREE.Vector3): void {
+    const d = this.lv(_w.subVectors(q, this.player.pos), _w);
+    this.bean.face(d.x, d.z);
+  }
+
+  /** Puts the camera behind the astronaut (no easing), `up` metres up. */
+  private snapFootCamera(back = 7, up = 4.5): void {
+    this.camera.position.copy(this.player.pos).add(this.wv(-Math.sin(this.footYaw) * back, up, -Math.cos(this.footYaw) * back, _w));
   }
 
   // ================================================================== main loop
@@ -727,6 +790,8 @@ export class Game {
 
   step(dt: number, render = true): void {
     const i = this.input;
+    // on a planet "up" is wherever you stand; in space it is the solar system's up
+    this.camera.up.copy(this.surface ? this.frameUp : UP);
     if (this.mode === 'title') {
       setMusic('title');
       this.menuInput();
@@ -764,7 +829,8 @@ export class Game {
     const scene = this.surface ? this.surface.scene : this.space.scene;
     if (this.surface) {
       const focus = this.mode === 'foot' ? this.player.pos : this.ship.pos;
-      const res = this.surface.update(this.overlay ? 0 : dt, this.time, this.player.pos, focus, this.camera);
+      this.carryFrame(focus);
+      const res = this.surface.update(this.overlay ? 0 : dt, this.time, this.player.pos, focus, this.camera, this.frameQ);
       if (res.geyserLaunch && this.mode === 'foot' && !this.overlay) {
         if (this.sensorProgress > 0) {
           this.sensorProgress = 0;
@@ -857,13 +923,18 @@ export class Game {
     s.controls.yaw = yaw;
     s.controls.pitch = pitch;
     s.right(_v2);
-    s.controls.roll = clamp(_v2.y * 2, -1, 1);
+    s.controls.roll = clamp(_v2.dot(this.upHere()) * 2, -1, 1);
     return -local.z; // 1 when lined up
   }
 
   private levelWings(): void {
     this.ship.right(_v2);
-    if (Math.abs(this.ship.controls.roll) < 0.1) this.ship.controls.roll = clamp(_v2.y * 1.6, -1, 1);
+    if (Math.abs(this.ship.controls.roll) < 0.1) this.ship.controls.roll = clamp(_v2.dot(this.upHere()) * 1.6, -1, 1);
+  }
+
+  /** Which way is up for the wings: the ground's up over a planet, the system's up in space. */
+  private upHere(): THREE.Vector3 {
+    return this.surface ? this.frameUp : UP;
   }
 
   private updateSpace(dt: number): void {
@@ -996,14 +1067,16 @@ export class Game {
   private updateAir(dt: number): void {
     const s = this.ship;
     const surf = this.surface!;
+    const g = surf.globe;
     const i = this.input;
     if (i.pressed('target')) this.cycleTarget();
     if (i.pressed('autopilot') && !this.autoLand) this.setAutopilot(!this.autopilot);
     if (i.pressed('hyper')) this.hud.toast(t('flyUp'));
+    const up = surf.up(s.pos, _v3);
     if (this.takeoff > 0) {
       this.takeoff -= dt;
-      s.pos.y += dt * 9;
-      s.vel.set(0, 9, 0);
+      s.pos.addScaledVector(up, dt * 9);
+      s.vel.copy(up).multiplyScalar(9);
       s.angVel.set(0, 0, 0);
       s.thrust = 0.6;
       if (this.takeoff <= 0) {
@@ -1018,12 +1091,11 @@ export class Game {
       if (i.pressed('land')) this.tryLand();
       if (this.autopilot) {
         if (this.state.target === surf.def.id) {
-          // home to the landing pad and set down
-          const to = _v.set(-s.pos.x, 0, -s.pos.z);
-          const hd = to.length();
-          const groundY = surf.height(s.pos.x, s.pos.z);
-          const wantY = Math.max(groundY + 25, 35);
-          to.y = (wantY - s.pos.y) * 1.5;
+          // home to the landing pad (over the curve if need be) and set down
+          const hd = g.arc(up, UP);
+          const to = g.towards(up, UP, _v).multiplyScalar(hd);
+          const wantA = Math.max(surf.heightUnder(s.pos) + 25, 35);
+          to.addScaledVector(up, (wantA - surf.alt(s.pos)) * 1.5);
           this.steer(to, 2);
           s.controls.throttle = hd > 60 ? 1 : 0.45;
           s.controls.boost = hd > 120;
@@ -1031,9 +1103,9 @@ export class Game {
         } else {
           // climb out towards space
           s.forward(_v);
-          _v.y = 0;
-          if (_v.lengthSq() < 0.01) _v.set(0, 0, -1);
-          _v.normalize().multiplyScalar(0.8).add(_v2.set(0, 0.75, 0));
+          _v.addScaledVector(up, -_v.dot(up));
+          if (_v.lengthSq() < 0.01) this.wv(0, 0, -1, _v);
+          _v.normalize().multiplyScalar(0.8).addScaledVector(up, 0.75);
           this.steer(_v, 2);
           s.controls.throttle = 1;
           s.controls.boost = true;
@@ -1041,99 +1113,99 @@ export class Game {
       }
     }
     if (this.takeoff <= 0 && !this.autoLand) s.updateFlight(dt);
-    if (surf.storm && surf.storm.amount > 0.05 && !this.autoLand && this.takeoff <= 0) s.vel.addScaledVector(surf.storm.wind, surf.storm.amount * 5 * dt);
+    if (surf.storm && surf.storm.amount > 0.05 && !this.autoLand && this.takeoff <= 0) s.vel.addScaledVector(surf.storm.windW, surf.storm.amount * 5 * dt);
     // terrain and props
-    const g = surf.height(s.pos.x, s.pos.z);
-    if (!this.autoLand && this.takeoff <= 0 && s.pos.y < g + 3) {
-      s.pos.y = g + 3;
-      if (s.vel.y < 0) s.vel.y *= -0.3;
+    surf.up(s.pos, up);
+    const gh = surf.heightUnder(s.pos);
+    if (!this.autoLand && this.takeoff <= 0 && surf.alt(s.pos) < gh + 3) {
+      g.setAlt(s.pos, gh + 3);
+      const vn = s.vel.dot(up);
+      if (vn < 0) s.vel.addScaledVector(up, -vn * 1.3);
     }
-    if (!this.autoLand) surf.collide(s.pos, 2.6, 2);
-    const r = Math.hypot(s.pos.x, s.pos.z);
-    if (this.edgeCooldown > 0) this.edgeCooldown -= dt;
-    if (r > FLY_RADIUS) {
-      s.pos.x *= FLY_RADIUS / r;
-      s.pos.z *= FLY_RADIUS / r;
-      const n = _v.set(s.pos.x / FLY_RADIUS, 0, s.pos.z / FLY_RADIUS);
-      const vn = s.vel.dot(n);
-      if (vn > 0) s.vel.addScaledVector(n, -vn * 1.5);
-      if (this.edgeCooldown <= 0) {
-        this.edgeCooldown = 3;
-        this.hud.toast(t('flyUp'));
-      }
-    }
-    if (s.pos.y > CEILING && !this.fade) {
+    if (!this.autoLand) surf.collideP(s.pos, 2.6, 2);
+    this.carryFrame(s.pos);
+    if (surf.alt(s.pos) > CEILING && !this.fade) {
       sfx.whoosh();
       const from = surf.def;
       this.startFade(t('leaving'), () => this.enterSpace(from), 1.8, '#1a1440');
     }
     s.updateVisuals(dt, this.time);
     // dust under a low ship
-    if (s.pos.y - g < 12 && Math.random() < dt * 14) {
-      _v.set(s.pos.x + rand(-2, 2), g + 0.3, s.pos.z + rand(-2, 2));
+    if (surf.alt(s.pos) - gh < 12 && Math.random() < dt * 14) {
+      _v.copy(s.pos).add(this.wv(rand(-2, 2), 0, rand(-2, 2), _v2));
+      g.setAlt(_v, surf.heightUnder(_v) + 0.3);
       surf.fx.emit(_v, _v2.set(rand(-4, 4), rand(0.5, 2), rand(-4, 4)), this.surface!.def.ground[2], 1.8, 1.0, { grow: 1.5, drag: 1 });
     }
     setHum(this.autoLand?.phase === 'down' ? 0.35 : 0.3 + s.thrust * 0.6, s.boosting);
     this.chaseCamera(dt);
     // keep the camera above ground
-    const cg = surf.height(this.camera.position.x, this.camera.position.z) + 1.5;
-    if (this.camera.position.y < cg) this.camera.position.y = cg;
+    const cam = this.camera.position;
+    const cg = surf.heightUnder(cam) + 1.5;
+    if (surf.alt(cam) < cg) g.setAlt(cam, cg);
   }
 
   private tryLand(): void {
     const s = this.ship;
     const surf = this.surface!;
-    const alt = s.pos.y - surf.height(s.pos.x, s.pos.z);
+    const alt = surf.alt(s.pos) - surf.heightUnder(s.pos);
     if (alt > 70) {
       this.hud.toast(t('tooHigh'));
       sfx.deny();
       return;
     }
-    if (Math.hypot(s.pos.x, s.pos.z) < 30) return this.startAutoLand(0, 0);
+    if (surf.globe.arc(surf.up(s.pos, _v3), UP) < 30) return this.startAutoLand(0, 0);
     // a little ahead of the ship, along its motion
-    _v.copy(s.vel).setY(0).multiplyScalar(0.6).clampLength(0, 25);
-    this.startAutoLand(s.pos.x + _v.x, s.pos.z + _v.z);
+    _v.copy(s.vel).addScaledVector(_v3, -s.vel.dot(_v3)).multiplyScalar(0.6).clampLength(0, 25).add(s.pos);
+    const m = surf.globe.toMap(_v, _v2);
+    this.startAutoLand(m.x, m.z);
   }
 
+  /** Starts setting down near map point (x, z). */
   private startAutoLand(x: number, z: number): void {
-    const spot = this.clearSpot(x, z);
-    this.autoLand = { x: spot.x, z: spot.z, y: spot.y, phase: 'move' };
+    const surf = this.surface!;
+    const at = this.clearSpot(x, z);
+    this.autoLand = { at, n: surf.up(at), a: surf.alt(at), phase: 'move' };
     this.landCam = 0;
     this.autopilot = false;
   }
 
   private updateAutoLand(dt: number): void {
     const s = this.ship;
+    const surf = this.surface!;
+    const g = surf.globe;
     const L = this.autoLand!;
+    const up = surf.up(s.pos, _v3);
+    // level out, nose along the ground the way it points
     s.forward(_v);
-    const yaw = Math.atan2(-_v.x, -_v.z);
-    _q.setFromAxisAngle(UP, yaw);
+    _v.addScaledVector(up, -_v.dot(up));
+    if (_v.lengthSq() < 1e-6) this.wv(0, 0, -1, _v);
+    Globe.basis(up, _v.normalize().negate(), _q);
     s.quat.slerp(_q, dampFactor(3, dt));
     s.angVel.multiplyScalar(1 - dampFactor(4, dt));
+    const alt = surf.alt(s.pos);
+    const d = g.arc(up, L.n);
     if (L.phase === 'move') {
-      const dx = L.x - s.pos.x;
-      const dz = L.z - s.pos.z;
-      const d = Math.hypot(dx, dz);
+      const dir = g.towards(up, L.n, _v2);
       const sp = Math.min(28, d * 1.2 + 1);
       const k = dampFactor(3, dt);
-      s.vel.x += ((dx / (d || 1)) * sp - s.vel.x) * k;
-      s.vel.z += ((dz / (d || 1)) * sp - s.vel.z) * k;
-      const groundHere = this.surface!.height(s.pos.x, s.pos.z);
-      const wantY = Math.max(L.y + 6, groundHere + 6, Math.min(s.pos.y, L.y + 30));
-      s.vel.y += ((wantY - s.pos.y) * 1.5 - s.vel.y) * k;
+      const va = s.vel.dot(up);
+      s.vel.addScaledVector(up, -va);
+      s.vel.lerp(dir.multiplyScalar(sp), k);
+      const wantA = Math.max(L.a + 6, surf.heightUnder(s.pos) + 6, Math.min(alt, L.a + 30));
+      s.vel.addScaledVector(up, va + ((wantA - alt) * 1.5 - va) * k);
       s.pos.addScaledVector(s.vel, dt);
       s.thrust = 0.4;
       if (d < 0.6) L.phase = 'down';
     } else {
       s.vel.set(0, 0, 0);
-      s.pos.x += (L.x - s.pos.x) * dampFactor(4, dt);
-      s.pos.z += (L.z - s.pos.z) * dampFactor(4, dt);
-      const dy = s.pos.y - L.y;
-      s.pos.y -= Math.max(1.5, dy * 1.4) * dt;
+      const dir = g.towards(up, L.n, _v2);
+      const nd = g.step(up, dir, d * dampFactor(4, dt), _v);
+      const na = alt - Math.max(1.5, (alt - L.a) * 1.4) * dt;
+      s.pos.copy(g.c).addScaledVector(nd, g.r + na);
       s.thrust = 0.3;
       this.landCam = Math.min(1, this.landCam + dt * 0.5);
-      if (s.pos.y <= L.y + 0.02) {
-        s.pos.y = L.y;
+      if (na <= L.a + 0.02) {
+        s.pos.copy(L.at);
         s.quat.copy(_q);
         this.autoLand = null;
         this.landed(true);
@@ -1158,8 +1230,9 @@ export class Game {
     const p = this.player;
     // step out beside the wing, a little behind the cockpit
     p.pos.copy(s.pos).addScaledVector(_v, 5.5).addScaledVector(s.forward(_v2), -1.5);
-    surf.collide(p.pos, 0.6, 1.6);
-    p.pos.y = surf.groundAt(p.pos.x, p.pos.z, p.pos.y + 2);
+    surf.collideP(p.pos, 0.6, 1.6);
+    surf.globe.setAlt(p.pos, surf.groundAtP(p.pos, surf.alt(p.pos) + 2));
+    this.carryFrame(p.pos);
     p.vy = 0;
     p.vx = p.vz = 0;
     p.onGround = true;
@@ -1167,30 +1240,26 @@ export class Game {
     surf.scene.add(this.bean.group);
     this.bean.group.position.copy(p.pos);
     this.bean.squash(0.6);
-    s.forward(_v);
+    this.lv(s.forward(_v), _v);
     this.footYaw = Math.atan2(_v.x, _v.z);
     this.bean.targetYaw = this.bean.yaw = this.footYaw;
     this.footPitch = 0.35;
-    if (!withEffects) this.camera.position.set(p.pos.x - Math.sin(this.footYaw) * 7, p.pos.y + 4.5, p.pos.z - Math.cos(this.footYaw) * 7);
+    if (!withEffects) this.snapFootCamera();
     this.air = 1;
     this.airWarned = false;
     if (withEffects) {
       // the camera swoops from the landing view down behind the astronaut
       this.cine = 1.4;
       sfx.land();
-      for (let k = 0; k < 18; k++) {
-        const a = (k / 18) * Math.PI * 2;
-        _v.set(s.pos.x + Math.cos(a) * 2, s.pos.y - LAND_H + 0.3, s.pos.z + Math.sin(a) * 2);
-        surf.fx.emit(_v, _v2.set(Math.cos(a) * 8, 1, Math.sin(a) * 8), surf.def.ground[2], 2, 1.0, { grow: 1.5, drag: 1.5 });
-      }
+      this.dustRing(18, 2, 8);
       this.hud.toast(t(surf.def.id), 2.5);
     }
-    this.state.land = [s.pos.x, s.pos.z];
+    const m = surf.globe.toMap(s.pos, _v);
+    this.state.land = [m.x, m.z];
     this.save();
   }
 
   private board(): void {
-    const surf = this.surface!;
     this.bean.group.removeFromParent();
     this.beam.visible = false;
     this.mode = 'air';
@@ -1203,10 +1272,20 @@ export class Game {
     this.ship.controls.throttle = 0.3;
     this.camQuat.copy(this.ship.quat);
     sfx.whoosh();
-    for (let k = 0; k < 20; k++) {
-      const a = (k / 20) * Math.PI * 2;
-      _v.set(this.ship.pos.x, this.ship.pos.y - LAND_H + 0.3, this.ship.pos.z);
-      surf.fx.emit(_v, _v2.set(Math.cos(a) * 9, 1, Math.sin(a) * 9), surf.def.ground[2], 2, 1.0, { grow: 1.5, drag: 1.5 });
+    this.dustRing(20, 0, 9);
+  }
+
+  /** A ring of dust puffs blown out from under the ship's feet. */
+  private dustRing(n: number, r: number, speed: number): void {
+    const surf = this.surface!;
+    const sp = this.ship.pos;
+    const up = surf.up(sp, _v3);
+    _q.setFromUnitVectors(UP, up);
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      _v.set(Math.cos(a) * r, -LAND_H + 0.3, Math.sin(a) * r).applyQuaternion(_q).add(sp);
+      _v2.set(Math.cos(a) * speed, 1, Math.sin(a) * speed).applyQuaternion(_q);
+      surf.fx.emit(_v, _v2, surf.def.ground[2], 2, 1.0, { grow: 1.5, drag: 1.5, world: true });
     }
   }
 
@@ -1282,8 +1361,9 @@ export class Game {
     const swing = this.takeoff > 0 ? this.takeoff / 1.6 : this.autoLand?.phase === 'down' ? this.landCam : 0;
     if (swing > 0.001 && this.surface) {
       const e = swing * swing * (3 - 2 * swing);
-      off.copy(p.model.cameraOffset).applyQuaternion(this.camQuat).applyAxisAngle(UP, e * 1.3);
-      off.y += e * -1.2;
+      const up = this.upHere();
+      off.copy(p.model.cameraOffset).applyQuaternion(this.camQuat).applyAxisAngle(up, e * 1.3);
+      off.addScaledVector(up, e * -1.2);
       this.camera.position.copy(p.pos).add(off);
       _q.copy(this.camera.quaternion);
       this.camera.lookAt(p.pos);
@@ -1319,7 +1399,7 @@ export class Game {
     const wx = (fx * f.moveY - fz * f.moveX) * speed;
     const wz = (fz * f.moveY + fx * f.moveX) * speed;
     // slippery ice: you keep sliding and steer slowly
-    const slip = p.onGround && surf.slippery(p.pos.x, p.pos.z);
+    const slip = p.onGround && surf.slippery(p.pos);
     const k = dampFactor(p.onGround ? (slip ? 0.9 : 12) : 4, dt);
     p.vx += (wx * (slip ? 1.3 : 1) - p.vx) * k;
     p.vz += (wz - p.vz) * k;
@@ -1336,14 +1416,14 @@ export class Game {
       p.jetFuel = Math.max(0, p.jetFuel - dt / (s.upgrades.includes('superjet') ? 4.8 : 2.4));
       p.jetting = true;
       if (Math.random() < 0.6) {
-        _v.copy(p.pos).add(_v2.set(-Math.sin(this.bean.yaw) * 0.6, 0.3, -Math.cos(this.bean.yaw) * 0.6));
+        _v.copy(p.pos).add(this.wv(-Math.sin(this.bean.yaw) * 0.6, 0.3, -Math.cos(this.bean.yaw) * 0.6, _v2));
         surf.fx.emit(_v, _v2.set(rand(-1, 1), -6, rand(-1, 1)), 0xffb347, 1.3, 0.5, { grow: 1 });
       }
     }
     p.vy -= grav * dt;
-    p.pos.x += p.vx * dt;
-    p.pos.z += p.vz * dt;
-    p.pos.y += p.vy * dt;
+    // along the ground in the view frame, then up or down
+    const a0 = surf.alt(p.pos);
+    p.pos.add(this.wv(p.vx * dt, 0, p.vz * dt, _v));
     // sandstorm wind pushes you unless a mesa shelters you
     let status: string | null = slip ? `⛸ ${t('slippery')}` : null;
     if (surf.storm) {
@@ -1360,42 +1440,34 @@ export class Game {
       if (st.amount > 0.3) {
         if (surf.sheltered(p.pos)) status = `🪨 ${t('sheltered')}`;
         else {
-          p.pos.addScaledVector(st.wind, st.amount * 4.2 * dt);
+          p.pos.addScaledVector(st.windW, st.amount * 4.2 * dt);
           status = `!🌪 ${t('sandstorm')}`;
         }
       }
     }
     this.hud.status(status);
-    surf.collide(p.pos, 0.55, 1.6);
+    const g = surf.globe;
+    g.setAlt(p.pos, a0 + p.vy * dt);
+    surf.collideP(p.pos, 0.55, 1.6);
     // the ship stands in the way too
     const sh = this.ship.pos;
-    const dsx = p.pos.x - sh.x;
-    const dsz = p.pos.z - sh.z;
-    const dsd = Math.hypot(dsx, dsz);
-    if (dsd < 2.8 && p.pos.y < sh.y + 0.6) {
-      p.pos.x = sh.x + (dsx / (dsd || 1)) * 2.8;
-      p.pos.z = sh.z + (dsz / (dsd || 1)) * 2.8;
+    const pa = surf.alt(p.pos);
+    if (surf.ground(p.pos, sh) < 2.8 && pa < surf.alt(sh) + 0.6) {
+      const sd = g.up(sh, _v2);
+      g.step(sd, g.towards(sd, g.up(p.pos, _v3), _v3), 2.8, _v);
+      p.pos.copy(g.c).addScaledVector(_v, g.r + pa);
     }
-    const r = Math.hypot(p.pos.x, p.pos.z);
-    if (this.edgeCooldown > 0) this.edgeCooldown -= dt;
-    if (r > WALK_RADIUS) {
-      p.pos.x *= WALK_RADIUS / r;
-      p.pos.z *= WALK_RADIUS / r;
-      if (this.edgeCooldown <= 0) {
-        this.edgeCooldown = 3;
-        this.hud.toast(t('edge'));
-      }
-    }
-    const ground = surf.groundAt(p.pos.x, p.pos.z, p.pos.y);
+    const ground = surf.groundAtP(p.pos, pa);
     const wasAir = !p.onGround;
-    if (p.pos.y <= ground) {
+    if (pa <= ground) {
       if (wasAir && p.vy < -6) this.bean.squash(0.7);
-      p.pos.y = ground;
+      g.setAlt(p.pos, ground);
       p.vy = 0;
       p.onGround = true;
       p.jetFuel = Math.min(1, p.jetFuel + dt * 0.8);
-    } else if (p.pos.y > ground + 0.15) p.onGround = false;
-    else if (p.onGround) p.pos.y = ground; // stick to slopes walking down
+    } else if (pa > ground + 0.15) p.onGround = false;
+    else if (p.onGround) g.setAlt(p.pos, ground); // stick to slopes walking down
+    this.carryFrame(p.pos);
     // model
     const hs = Math.hypot(p.vx, p.vz);
     if (hs > 0.5) this.bean.face(p.vx, p.vz);
@@ -1410,9 +1482,12 @@ export class Game {
 
     // Pip and Bolt turn to watch you, and wave when you come close
     for (const n of surf.npcs) {
-      n.bean.face(p.pos.x - n.pos.x, p.pos.z - n.pos.z);
+      // in the helper's own frame
+      const d = _v.subVectors(p.pos, n.pos);
+      if (n.bean.frame) d.applyQuaternion(_qi.copy(n.bean.frame).invert());
+      n.bean.face(d.x, d.z);
       const w = this.npcWave.get(n.id) ?? { near: false, t: 0 };
-      const near = Math.hypot(p.pos.x - n.pos.x, p.pos.z - n.pos.z) < 8;
+      const near = surf.ground(p.pos, n.pos) < 8;
       if (near && !w.near) w.t = 2.2;
       w.near = near;
       w.t -= dt;
@@ -1433,8 +1508,9 @@ export class Game {
       return;
     }
     const p = this.player;
-    const nearShip = Math.hypot(p.pos.x - this.ship.pos.x, p.pos.z - this.ship.pos.z) < 7;
-    const warm = surf.airSpots.some((w) => Math.hypot(p.pos.x - w.x, p.pos.z - w.z) < w.r);
+    const nearShip = surf.ground(p.pos, this.ship.pos) < 7;
+    const pd = surf.up(p.pos, _v3);
+    const warm = surf.airSpots.some((w) => surf.globe.arc(pd, w.d) < w.r);
     if (warm && this.air < 0.999) this.hud.status(`♨️ ${t('warmAir')}`);
     if (nearShip || warm) this.air = Math.min(1, this.air + dt * 0.5);
     else this.air = Math.max(0, this.air - dt / AIR_SECS[s.upgrades.includes('suit') ? 1 : 0]);
@@ -1460,7 +1536,8 @@ export class Game {
           }
           this.ship.right(_v);
           p.pos.copy(this.ship.pos).addScaledVector(_v, 5.5);
-          p.pos.y = surf.groundAt(p.pos.x, p.pos.z, p.pos.y + 4);
+          surf.globe.setAlt(p.pos, surf.groundAtP(p.pos, surf.alt(p.pos) + 4));
+          this.carryFrame(p.pos);
           p.vx = p.vy = p.vz = 0;
           this.air = 1;
           this.airWarned = false;
@@ -1480,22 +1557,25 @@ export class Game {
     const dist = 7.5;
     const fx = Math.sin(this.footYaw);
     const fz = Math.cos(this.footYaw);
-    const target = _v.copy(p.pos).add(_v2.set(0, 1.9, 0));
+    const target = _v.copy(p.pos).addScaledVector(this.frameUp, 1.9);
     const cp = Math.cos(this.footPitch);
-    const want = _v3.set(target.x - fx * cp * dist, target.y + Math.sin(this.footPitch) * dist, target.z - fz * cp * dist);
+    // behind and above, in the view frame
+    const off = _v3.set(-fx * cp * dist, Math.sin(this.footPitch) * dist, -fz * cp * dist);
     // while scanning, step over the shoulder so the astronaut does not hide what is scanned
     this.shoulder += ((this.scanAim ? 1 : 0) - this.shoulder) * dampFactor(6, dt);
     if (this.shoulder > 0.01) {
-      want.x += -fz * 2.4 * this.shoulder;
-      want.z += fx * 2.4 * this.shoulder;
-      want.y += 0.6 * this.shoulder;
+      off.x += -fz * 2.4 * this.shoulder;
+      off.z += fx * 2.4 * this.shoulder;
+      off.y += 0.6 * this.shoulder;
       if (this.scanAim) this.lastAim.copy(this.scanAim);
       target.lerp(_v2.copy(target).lerp(this.lastAim, 0.5), this.shoulder);
     }
-    const g = surf.height(want.x, want.z) + 0.8;
-    if (want.y < g) want.y = g;
+    const want = off.applyQuaternion(this.frameQ).add(target);
+    const g = surf.heightUnder(want) + 0.8;
+    if (surf.alt(want) < g) surf.globe.setAlt(want, g);
     if (this.cine > 0) this.cine -= dt;
     this.camera.position.lerp(want, dampFactor(this.cine > 0 ? 2.5 : 14, dt));
+    this.camera.up.copy(this.frameUp);
     this.camera.lookAt(target);
     if (Math.abs(this.camera.fov - 65) > 0.05) {
       this.camera.fov += (65 - this.camera.fov) * dampFactor(5, dt);
@@ -1511,13 +1591,16 @@ export class Game {
     const dev = this.input.device;
     const use = keyCap('E', 'X', dev);
     let prompt: string | null = null;
-    const near = (o: THREE.Vector3, r: number): boolean => Math.hypot(o.x - p.pos.x, o.z - p.pos.z) < r && Math.abs(o.y - p.pos.y) < 3;
+    const pa = surf.alt(p.pos);
+    const pd = surf.up(p.pos);
+    // along the ground, and not far above or below
+    const near = (o: THREE.Vector3, r: number): boolean => surf.ground(o, p.pos) < r && Math.abs(surf.alt(o) - pa) < 3;
     const pressed = this.input.pressed('use');
     const npc = surf.npcs.find((n) => near(n.pos, 3.4));
-    const geyser = questActive(s, 'b2') ? surf.geysers.findIndex((g, gi) => !s.sensors.includes(gi) && Math.hypot(g.x - p.pos.x, g.z - p.pos.z) < 2.2) : -1;
+    const geyser = questActive(s, 'b2') ? surf.geysers.findIndex((g, gi) => !s.sensors.includes(gi) && surf.globe.arc(g.d, pd) < 2.2) : -1;
     const gear = surf.gears.find((g) => !g.taken && near(g.group.position, 2.8));
     // the echo stone of a place: in reach, or (when it sits up high) right below it
-    const echo = surf.places.find((pl) => near(pl.stonePos, 2.8) || (pl.def.high && !s.echoes.includes(pl.def.id) && Math.hypot(pl.stonePos.x - p.pos.x, pl.stonePos.z - p.pos.z) < 4 && p.pos.y < pl.stonePos.y - 2));
+    const echo = surf.places.find((pl) => near(pl.stonePos, 2.8) || (pl.def.high && !s.echoes.includes(pl.def.id) && surf.ground(pl.stonePos, p.pos) < 4 && pa < surf.alt(pl.stonePos) - 2));
     if (geyser < 0) this.sensorProgress = 0;
     if (npc) {
       prompt = `${use}${t('pTalk')}`;
@@ -1553,7 +1636,7 @@ export class Game {
         say(msg);
         this.save();
       }
-    } else if (near(_v.copy(this.ship.pos).setY(this.ship.pos.y - LAND_H), 4.8)) {
+    } else if (near(surf.lift(this.ship.pos, -LAND_H, _v), 4.8)) {
       prompt = `${use}${t('pGetIn')}`;
       if (pressed) {
         this.hud.prompt(null);
@@ -1561,7 +1644,7 @@ export class Game {
         return this.board();
       }
     } else if (echo) {
-      if (echo.def.high && !s.jetpack && p.pos.y < echo.stonePos.y - 2) prompt = `🚀 ${t('needJet')}`;
+      if (echo.def.high && !s.jetpack && pa < surf.alt(echo.stonePos) - 2) prompt = `🚀 ${t('needJet')}`;
       else if (near(echo.stonePos, 2.8)) {
         prompt = `${use}${t('pEcho')} 🔔`;
         if (pressed) this.listen(echo);
@@ -1582,8 +1665,8 @@ export class Game {
       let bd = 3.0;
       for (const n of surf.resources) {
         if (n.done) continue;
-        const d = Math.hypot(n.group.position.x - p.pos.x, n.group.position.z - p.pos.z);
-        if (d < bd && Math.abs(n.group.position.y - p.pos.y) < 2.5) {
+        const d = surf.ground(n.group.position, p.pos);
+        if (d < bd && Math.abs(surf.alt(n.group.position) - pa) < 2.5) {
           bd = d;
           best = n;
         }
@@ -1600,7 +1683,7 @@ export class Game {
     let bestScore = -1;
     this.camera.getWorldDirection(_v2);
     for (const c of surf.scannables) {
-      const cpos = _v.copy(c.obj.position).add(_v3.set(0, c.centerY * c.obj.scale.y, 0));
+      const cpos = surf.lift(c.obj.position, c.centerY * c.obj.scale.y, _v);
       const d = cpos.distanceTo(p.pos);
       if (d > range + 6) continue;
       cpos.sub(this.camera.position).normalize();
@@ -1616,7 +1699,7 @@ export class Game {
     this.scanTarget = target;
     this.beam.visible = false;
     if (target) {
-      const tp = _v.copy(target.obj.position).add(_v3.set(0, target.centerY * target.obj.scale.y, 0));
+      const tp = surf.lift(target.obj.position, target.centerY * target.obj.scale.y, _v);
       const known = s.finds.includes(target.species);
       const d = tp.distanceTo(p.pos);
       const inRange = d <= range;
@@ -1631,12 +1714,13 @@ export class Game {
           sfx.scanTick();
         }
         // the beam from the helmet to the target
-        const from = _v3.copy(p.pos).add(_v2.set(0, 1.4, 0));
+        const from = surf.lift(p.pos, 1.4, _v3);
+        this.beam.up.copy(this.frameUp);
         this.beam.position.copy(from);
         this.beam.lookAt(tp);
         this.beam.scale.set(1, 1, from.distanceTo(tp));
         this.beam.visible = true;
-        this.bean.face(tp.x - p.pos.x, tp.z - p.pos.z);
+        this.faceTo(tp);
         this.scanAim = this.aimVec.copy(tp);
         if (this.scanProgress >= 1) {
           s.finds.push(target.species);
@@ -1665,7 +1749,7 @@ export class Game {
     const p = this.player.pos;
     for (const pl of surf.places) {
       if (s.places.includes(pl.def.id)) continue;
-      if (Math.hypot(p.x - pl.def.x, p.z - pl.def.z) > pl.def.r) continue;
+      if (surf.placeDist(pl, p) > pl.def.r) continue;
       s.places.push(pl.def.id);
       pl.beam.visible = false;
       sfx.discover();
@@ -1697,7 +1781,7 @@ export class Game {
     const gift = t('echoGift', { x: `${n} ${RES_ICON[kind]}` });
     this.hud.toast(`🔔 ${t(`place_${id}`)}: ${lore} ${gift}`, 7);
     say(`${lore} ${gift}`);
-    for (let k = 0; k < 30; k++) surf.fx.emit(pl.stonePos.clone().setY(pl.stonePos.y + 1.5), _v2.set(rand(-4, 4), rand(1, 6), rand(-4, 4)), 0x7ff6ff, 1.1, 1.1, { g: 4 });
+    for (let k = 0; k < 30; k++) surf.fx.emit(surf.lift(pl.stonePos, 1.5), _v2.set(rand(-4, 4), rand(1, 6), rand(-4, 4)), 0x7ff6ff, 1.1, 1.1, { g: 4 });
     hushStone(pl.stone);
     const planet = surf.def.id;
     if (placesOn(planet).every((x) => s.echoes.includes(x.id))) {
@@ -1723,14 +1807,15 @@ export class Game {
     const surf = this.surface!;
     const p = this.player;
     n.progress += dt / 1.1;
-    const tp = _v.copy(n.group.position).add(_v2.set(0, 0.8, 0));
-    const from = _v3.copy(p.pos).add(_v2.set(0, 1.0, 0));
+    const tp = surf.lift(n.group.position, 0.8, _v);
+    const from = surf.lift(p.pos, 1.0, _v3);
+    this.beam.up.copy(this.frameUp);
     this.beam.position.copy(from);
     this.beam.lookAt(tp);
     this.beam.scale.set(2, 2, from.distanceTo(tp));
     this.beam.visible = true;
-    this.bean.face(tp.x - p.pos.x, tp.z - p.pos.z);
-    n.group.position.x += Math.sin(this.time * 60) * 0.01;
+    this.faceTo(tp);
+    n.group.position.addScaledVector(this.wv(1, 0, 0, _v2), Math.sin(this.time * 60) * 0.01);
     if (Math.random() < dt * 20) {
       surf.fx.emit(tp, _v2.set(rand(-3, 3), rand(1, 4), rand(-3, 3)), n.kind === 'fruit' ? 0xffb347 : n.kind === 'ice' ? 0xbfefff : 0xff8fd8, 0.9, 0.6, { g: 10 });
       sfx.mine();
@@ -1873,9 +1958,9 @@ export class Game {
         }
       } else {
         const surf = this.surface!;
-        alt = ship.pos.y - surf.height(ship.pos.x, ship.pos.z);
-        markers.push({ pos: _v.set(0, 2, 0).clone(), label: '🛬', sub: t('landHere'), color: '#ffd23f', target: s.target === surf.def.id });
-        if (surf.probe && !surf.probe.taken) markers.push({ pos: surf.probe.group.position, label: '📡', sub: t('probe'), color: '#ff5d73' });
+        alt = surf.alt(ship.pos) - surf.heightUnder(ship.pos);
+        markers.push({ pos: this.padPoint(0, 0, PAD_TOP + 2), label: '🛬', sub: t('landHere'), color: '#ffd23f', target: s.target === surf.def.id });
+        if (surf.probe && !surf.probe.taken) markers.push({ pos: surf.lift(surf.probe.group.position, 2), label: '📡', sub: t('probe'), color: '#ff5d73' });
         if (s.target !== surf.def.id) tgt = `▲ ${t('flyUp')}`;
       }
       this.hud.flight(true, ship.speed / ship.params.boostSpeed, ship.energy / ship.params.energy, alt, tgt, this.autopilot);
@@ -1919,38 +2004,39 @@ export class Game {
       const surf = this.surface!;
       this.hud.flight(false);
       this.hud.reticle(false);
-      if (this.ship.pos.distanceTo(this.player.pos) > 14) markers.push({ pos: _v.copy(this.ship.pos).setY(this.ship.pos.y + 3).clone(), label: '🚀', color: '#ff5d73' });
+      const pp = this.player.pos;
+      const lift = (o: THREE.Vector3, k: number) => surf.lift(o, k);
+      if (this.ship.pos.distanceTo(pp) > 14) markers.push({ pos: lift(this.ship.pos, 3), label: '🚀', color: '#ff5d73' });
       for (const n of surf.npcs) {
         const q = currentQuest(s, n.id);
-        if (n.pos.distanceTo(this.player.pos) > 6) markers.push({ pos: n.pos.clone().setY(n.pos.y + 3.2), label: t(`${n.id}Name`), sub: '💬', color: n.id === 'pip' ? '#ff8c42' : '#3ddc97', target: !!q && (!s.npc[n.id].acc || questReady(s, n.id)) && !q.blocked?.(s) });
+        if (n.pos.distanceTo(pp) > 6) markers.push({ pos: lift(n.pos, 3.2), label: t(`${n.id}Name`), sub: '💬', color: n.id === 'pip' ? '#ff8c42' : '#3ddc97', target: !!q && (!s.npc[n.id].acc || questReady(s, n.id)) && !q.blocked?.(s) });
       }
-      if (surf.bench && surf.bench.distanceTo(this.player.pos) > 5 && surf.bench.distanceTo(this.player.pos) < 40) markers.push({ pos: surf.bench.clone().setY(surf.bench.y + 2.6), label: '🔧', color: '#ffc93c' });
-      for (const g of surf.gears) if (!g.taken) markers.push({ pos: g.group.position.clone().setY(g.group.position.y + 2.2), label: '⚙️', sub: `${Math.round(g.group.position.distanceTo(this.player.pos))} m`, color: '#ffd23f', target: true });
+      if (surf.bench && surf.bench.distanceTo(pp) > 5 && surf.bench.distanceTo(pp) < 40) markers.push({ pos: lift(surf.bench, 2.6), label: '🔧', color: '#ffc93c' });
+      for (const g of surf.gears) if (!g.taken) markers.push({ pos: lift(g.group.position, 2.2), label: '⚙️', sub: `${Math.round(g.group.position.distanceTo(pp))} m`, color: '#ffd23f', target: true });
+      const pd = surf.up(pp);
       if (questActive(s, 'b2')) {
         // the three nearest geysers without a sensor
-        const pp = this.player.pos;
         surf.geysers
-          .map((g, gi) => ({ g, gi, d: Math.hypot(g.x - pp.x, g.z - pp.z) }))
+          .map((g, gi) => ({ g, gi, d: surf.globe.arc(g.d, pd) }))
           .filter((x) => !s.sensors.includes(x.gi))
           .sort((a, b) => a.d - b.d)
           .slice(0, 3)
-          .forEach(({ g, d }) => markers.push({ pos: new THREE.Vector3(g.x, g.y + 2.5, g.z), label: '📍', sub: `${Math.round(d)} m`, color: '#3ddc97' }));
+          .forEach(({ g, d }) => markers.push({ pos: lift(g.pos, 2.5), label: '📍', sub: `${Math.round(d)} m`, color: '#3ddc97' }));
       }
       // places: the two nearest not yet found, and echo stones not yet heard nearby
-      const pp = this.player.pos;
       surf.places
         .filter((pl) => !s.places.includes(pl.def.id))
-        .map((pl) => ({ pl, d: Math.hypot(pl.def.x - pp.x, pl.def.z - pp.z) }))
+        .map((pl) => ({ pl, d: surf.placeDist(pl, pp) }))
         .filter((x) => x.d < 140)
         .sort((a, b) => a.d - b.d)
         .slice(0, 2)
-        .forEach(({ pl, d }) => markers.push({ pos: new THREE.Vector3(pl.def.x, surf.height(pl.def.x, pl.def.z) + 6, pl.def.z), label: '❔', sub: `${Math.round(d)} m`, color: '#bff6ff' }));
+        .forEach(({ pl, d }) => markers.push({ pos: lift(pl.centre, 6), label: '❔', sub: `${Math.round(d)} m`, color: '#bff6ff' }));
       for (const pl of surf.places) {
         if (!s.places.includes(pl.def.id) || s.echoes.includes(pl.def.id)) continue;
         const d = pl.stonePos.distanceTo(pp);
-        if (d > 4 && d < 60) markers.push({ pos: pl.stonePos.clone().setY(pl.stonePos.y + 2.8), label: '🔔', sub: `${Math.round(d)} m`, color: '#7ff6ff' });
+        if (d > 4 && d < 60) markers.push({ pos: lift(pl.stonePos, 2.8), label: '🔔', sub: `${Math.round(d)} m`, color: '#7ff6ff' });
       }
-      if (surf.probe && !surf.probe.taken) markers.push({ pos: surf.probe.group.position.clone().setY(surf.probe.group.position.y + 2), label: '📡', sub: `${Math.round(surf.probe.group.position.distanceTo(this.player.pos))} m`, color: '#ff5d73', target: true });
+      if (surf.probe && !surf.probe.taken) markers.push({ pos: lift(surf.probe.group.position, 2), label: '📡', sub: `${Math.round(surf.probe.group.position.distanceTo(pp))} m`, color: '#ff5d73', target: true });
       const rows: [string, string][] =
         dev === 'gamepad'
           ? [
@@ -1979,6 +2065,23 @@ export class Game {
 
   // ================================================================== test hooks
 
+  /** A world point as [x, height, z] round the pad on a planet, or as is in space. */
+  private mapPos(p: THREE.Vector3): number[] {
+    return this.surface ? this.surface.globe.toMap(p, _v).toArray() : p.toArray();
+  }
+
+  /** Test setup: stands the astronaut `dist` metres from world point q (on the side they are on), on the ground at or below height a. */
+  private standNear(q: THREE.Vector3, dist: number, a: number): void {
+    const surf = this.surface!;
+    const g = surf.globe;
+    const qd = g.up(q, _v3);
+    const t = g.towards(qd, g.up(this.player.pos, _v2), _v2);
+    const p = this.player.pos.copy(g.c).addScaledVector(g.step(qd, t, dist, _v), g.r + a);
+    g.setAlt(p, surf.groundAtP(p, a));
+    this.player.vx = this.player.vz = this.player.vy = 0;
+    this.carryFrame(p);
+  }
+
   private testApi(): Record<string, unknown> {
     return {
       info: () => ({
@@ -1986,14 +2089,15 @@ export class Game {
         mode: this.mode,
         overlay: this.overlay,
         where: this.surface?.def.id ?? 'space',
-        pos: (this.mode === 'foot' ? this.player.pos : this.ship.pos).toArray().map((x) => Math.round(x)),
+        // on a planet: map coordinates round the pad (x, height, z); in space: world
+        pos: this.mapPos(this.mode === 'foot' ? this.player.pos : this.ship.pos).map((x) => Math.round(x)),
         inv: { ...this.state.inv },
         finds: [...this.state.finds],
         quest: this.state.npc.pip.i,
         accepted: this.state.npc.pip.acc,
         ready: questReady(this.state),
         bolt: { ...this.state.npc.bolt, ready: questReady(this.state, 'bolt') },
-        py: this.player.pos.y,
+        py: this.surface ? this.surface.alt(this.player.pos) : this.player.pos.y,
         air: Math.round(this.air * 100) / 100,
         storm: this.surface?.storm ? { phase: this.surface.storm.phase, amount: Math.round(this.surface.storm.amount * 100) / 100, sheltered: this.surface.sheltered(this.player.pos), fogFar: Math.round((this.surface.scene.fog as THREE.Fog).far) } : null,
         upgrades: [...this.state.upgrades],
@@ -2006,7 +2110,7 @@ export class Game {
         raceBest: this.state.raceBest,
         race: { running: this.race.running, next: this.race.next, time: Math.round(this.race.time * 10) / 10 },
         energy: Math.round(this.ship.params.energy),
-        slippery: !!this.surface?.slippery(this.player.pos.x, this.player.pos.z),
+        slippery: !!this.surface?.slippery(this.player.pos),
         nodes: this.surface?.resources.length ?? 0,
         overlayVisible: OVERLAYS.filter((o) => $(o).classList.contains('visible')),
         autopilot: this.autopilot,
@@ -2031,11 +2135,11 @@ export class Game {
         }
         else if (what === 'geyser') {
           const g = surf.geysers.find((_g, gi) => !this.state.sensors.includes(gi));
-          pos = g ? new THREE.Vector3(g.x, g.y, g.z) : null;
+          pos = g ? g.pos : null;
           dist = 1.2;
         } else if (what === 'ice-patch') {
           const ip = surf.icePatches[0];
-          pos = ip ? new THREE.Vector3(ip.x, 0, ip.z) : null;
+          pos = ip ? surf.globe.toWorld(surf.globe.pad, ip.x, surf.globe.heightAt(ip.d), ip.z) : null;
           // at the patch's edge, facing across it, so a walk forward stays on the ice
           dist = ip ? ip.r * 0.8 : 0.5;
         } else if (what === 'ship') {
@@ -2052,18 +2156,15 @@ export class Game {
           pos = c ? c.obj.position.clone() : null;
           dist = 5;
         } else {
-          const n = surf.resources.find((r) => !r.done && r.kind === (what as ResourceId) && (r.group.position.y - surf.height(r.group.position.x, r.group.position.z) < 1) !== high);
+          const n = surf.resources.find((r) => !r.done && r.kind === (what as ResourceId) && (surf.alt(r.group.position) - surf.heightUnder(r.group.position) < 1) !== high);
           pos = n ? n.group.position : null;
           dist = 1.8;
         }
         if (!pos) return false;
-        const a = Math.atan2(this.player.pos.z - pos.z, this.player.pos.x - pos.x);
-        this.player.pos.set(pos.x + Math.cos(a) * dist, 0, pos.z + Math.sin(a) * dist);
-        this.player.pos.y = surf.groundAt(this.player.pos.x, this.player.pos.z, 500);
-        this.player.vx = this.player.vz = this.player.vy = 0;
-        this.footYaw = Math.atan2(pos.x - this.player.pos.x, pos.z - this.player.pos.z);
+        this.standNear(pos, dist, 500);
+        this.footYaw = this.yawTo(pos);
         this.footPitch = 0.2;
-        this.camera.position.set(this.player.pos.x - Math.sin(this.footYaw) * 7, this.player.pos.y + 3, this.player.pos.z - Math.cos(this.footYaw) * 7);
+        this.snapFootCamera(7, 3);
         return true;
       },
       places: () => ({
@@ -2071,7 +2172,10 @@ export class Game {
         seen: [...this.state.places],
         heard: [...this.state.echoes],
         warm: this.surface?.airSpots.length ?? 0,
-        pads: this.surface?.bouncePads.map((b) => ({ x: b.x, z: b.z, top: b.top })) ?? [],
+        pads: this.surface?.bouncePads.map((b) => {
+          const m = this.surface!.globe.toMap(_v.copy(b.d).multiplyScalar(this.surface!.globe.r).add(this.surface!.globe.c));
+          return { x: m.x, z: m.z, top: b.top };
+        }) ?? [],
         paints: [...this.state.paints],
         centres: this.surface?.places.map((p) => ({ id: p.def.id, x: p.def.x, z: p.def.z, high: !!p.def.high })) ?? [],
       }),
@@ -2079,14 +2183,27 @@ export class Game {
       goTo: (x: number, z: number, lookX?: number, lookZ?: number) => {
         const surf = this.surface;
         if (!surf || this.mode !== 'foot') return false;
-        this.player.pos.set(x, 0, z);
-        this.player.pos.y = surf.groundAt(x, z, 500);
+        const p = this.padPoint(x, z, 500, this.player.pos);
+        surf.globe.setAlt(p, surf.groundAtP(p, 500));
         this.player.vx = this.player.vz = this.player.vy = 0;
+        this.carryFrame(p);
         if (lookX !== undefined && lookZ !== undefined) {
-          this.footYaw = Math.atan2(lookX - x, lookZ - z);
+          this.footYaw = this.yawTo(this.padPoint(lookX, lookZ));
           this.footPitch = 0.15;
-          this.camera.position.set(x - Math.sin(this.footYaw) * 7, this.player.pos.y + 3, z - Math.cos(this.footYaw) * 7);
+          this.snapFootCamera(7, 3);
         }
+        return true;
+      },
+      /** Puts the astronaut (dx, dz) metres from a place's centre, laid out the way the place is (its own frame). */
+      goPlace: (id: string, dx: number, dz: number) => {
+        const surf = this.surface;
+        const pl = surf?.places.find((x) => x.def.id === id);
+        if (!surf || !pl || this.mode !== 'foot') return false;
+        const g = surf.globe;
+        const p = g.toWorld(g.frameAt(g.pad, pl.def.x, pl.def.z), pl.def.x + dx, 500, pl.def.z + dz, this.player.pos);
+        g.setAlt(p, surf.groundAtP(p, 500));
+        this.player.vx = this.player.vz = this.player.vy = 0;
+        this.carryFrame(p);
         return true;
       },
       speciesHere: () => this.surface?.speciesHere().filter((x) => SPECIES.find((y) => y.id === x)?.kind === 'creature') ?? [],
@@ -2097,15 +2214,15 @@ export class Game {
       /** The nearest ice pillar with ice on top: position and top height. */
       pillar: () => {
         const surf = this.surface;
-        const n = surf?.resources.find((r) => !r.done && r.group.position.y - surf.height(r.group.position.x, r.group.position.z) > 3);
+        const n = surf?.resources.find((r) => !r.done && surf.alt(r.group.position) - surf.heightUnder(r.group.position) > 3);
         if (!surf || !n) return null;
-        const c = surf.colliders.find((c) => Math.hypot(c.x - n.group.position.x, c.z - n.group.position.z) < 0.5)!;
+        const nd = surf.up(n.group.position);
+        const c = surf.colliders.find((c) => surf.globe.arc(c.d, nd) < 0.5)!;
         // stand beside it, facing it
-        const a = Math.atan2(this.player.pos.z - c.z, this.player.pos.x - c.x);
-        this.player.pos.set(c.x + Math.cos(a) * (c.r + 1.2), 0, c.z + Math.sin(a) * (c.r + 1.2));
-        this.player.pos.y = surf.groundAt(this.player.pos.x, this.player.pos.z, this.player.pos.y + 1);
-        this.footYaw = Math.atan2(c.x - this.player.pos.x, c.z - this.player.pos.z);
-        return { top: c.top, y: this.player.pos.y };
+        const cp = _v2.copy(c.d).multiplyScalar(surf.globe.r + c.top).add(surf.globe.c);
+        this.standNear(cp, c.r + 1.2, surf.alt(this.player.pos) + 1);
+        this.footYaw = this.yawTo(cp);
+        return { top: c.top, y: surf.alt(this.player.pos) };
       },
       setTarget: (id: PlanetId) => {
         this.state.target = id;
@@ -2119,11 +2236,14 @@ export class Game {
         const surf = this.surface;
         if (!surf?.storm || !surf.mesas.length) return false;
         const m = [...surf.mesas].sort((a, b) => b.r - a.r)[0];
-        const w = surf.storm.wind;
+        const g = surf.globe;
+        // downwind (or upwind) along the ground from the mesa's centre
+        const w = _v2.copy(surf.storm.windW).addScaledVector(m.d, -surf.storm.windW.dot(m.d)).normalize();
         const k = exposed ? -(m.r + 6) : m.r + 3;
-        this.player.pos.set(m.x + w.x * k, 0, m.z + w.z * k);
-        this.player.pos.y = surf.groundAt(this.player.pos.x, this.player.pos.z, 500);
+        const p = this.player.pos.copy(g.c).addScaledVector(g.step(m.d, w, k, _v), g.r + 500);
+        g.setAlt(p, surf.groundAtP(p, 500));
         this.player.vx = this.player.vz = this.player.vy = 0;
+        this.carryFrame(p);
         return true;
       },
       geyser: () => {
@@ -2156,7 +2276,7 @@ export class Game {
         this.raceAuto = on;
       },
       thumbs: () => Object.keys(thumbnails(this.renderer)).length,
-      bean: () => this.bean.group.position.toArray(),
+      bean: () => this.mapPos(this.bean.group.position),
       charHeight: CHAR_HEIGHT * BEAN_SCALE,
       /** Debug: what is drawn under a screen point (names and colours of the hit objects). */
       pick: (x: number, y: number) => {

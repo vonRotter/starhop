@@ -11,10 +11,62 @@ export const GROUND_TIME = { value: 0 };
 
 // Hash for one-off speckles; everything smooth comes from a baked tiling noise texture, so the
 // ground costs a few texture reads per pixel instead of a pile of noise maths.
+// The planet is round, so the ground is looked up in 3D (a tiling noise volume) by the
+// position relative to the planet's centre: no seams and no stretching anywhere.
 const NOISE = /* glsl */ `
-float gHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float gN(vec2 p) { return texture2D(uNoise, p).r; }
+float gHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float gN(vec3 p) { return texture(uNoise3, p).r; }
 `;
+
+let noise3: THREE.Data3DTexture | null = null;
+/** 32x32x32 tiling fractal value noise (three octaves), made once. */
+export function noiseVolume(): THREE.Data3DTexture {
+  if (noise3) return noise3;
+  const N = 32;
+  const octs = [4, 8, 16].map((c, k) => {
+    const v = new Float32Array(c * c * c);
+    let st = 7331 + k * 104729;
+    for (let i = 0; i < v.length; i++) {
+      st = (st * 1664525 + 1013904223) >>> 0;
+      v[i] = st / 4294967296;
+    }
+    return { c, v, a: 0.5 / 2 ** k };
+  });
+  const sm = (t: number) => t * t * (3 - 2 * t);
+  const data = new Uint8Array(N * N * N);
+  for (let z = 0; z < N; z++)
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++) {
+        let n = 0;
+        for (const o of octs) {
+          const f = o.c / N;
+          const fx = x * f;
+          const fy = y * f;
+          const fz = z * f;
+          const ix = Math.floor(fx);
+          const iy = Math.floor(fy);
+          const iz = Math.floor(fz);
+          const tx = sm(fx - ix);
+          const ty = sm(fy - iy);
+          const tz = sm(fz - iz);
+          const c = o.c;
+          const at = (a: number, b: number, d: number) => o.v[((d % c) * c + (b % c)) * c + (a % c)];
+          const l = (a: number, b: number, t: number) => a + (b - a) * t;
+          const v0 = l(l(at(ix, iy, iz), at(ix + 1, iy, iz), tx), l(at(ix, iy + 1, iz), at(ix + 1, iy + 1, iz), tx), ty);
+          const v1 = l(l(at(ix, iy, iz + 1), at(ix + 1, iy, iz + 1), tx), l(at(ix, iy + 1, iz + 1), at(ix + 1, iy + 1, iz + 1), tx), ty);
+          n += l(v0, v1, tz) * o.a;
+        }
+        data[(z * N + y) * N + x] = Math.round((n / 0.875) * 255);
+      }
+  noise3 = new THREE.Data3DTexture(data, N, N, N);
+  noise3.format = THREE.RedFormat;
+  noise3.wrapS = noise3.wrapT = noise3.wrapR = THREE.RepeatWrapping;
+  noise3.magFilter = THREE.LinearFilter;
+  noise3.minFilter = THREE.LinearFilter;
+  noise3.unpackAlignment = 1;
+  noise3.needsUpdate = true;
+  return noise3;
+}
 
 let noiseTex: THREE.DataTexture | null = null;
 /** 128x128 tiling fractal noise (four octaves of value noise), made once. */
@@ -66,14 +118,15 @@ export function noiseTexture(): THREE.DataTexture {
 
 const ROUGH: Record<PlanetId, number> = { pebble: 0.85, bloom: 0.92, frost: 0.55, dune: 0.95 };
 
-export function groundMaterial(planet: PlanetId): THREE.MeshStandardMaterial {
+export function groundMaterial(planet: PlanetId, centre: THREE.Vector3): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: ROUGH[planet], metalness: 0 });
   const id = { pebble: 0, bloom: 1, frost: 2, dune: 3 }[planet];
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRim = RIM.color;
     shader.uniforms.uRimStrength = RIM.strength;
     shader.uniforms.uTime = GROUND_TIME;
-    shader.uniforms.uNoise = { value: noiseTexture() };
+    shader.uniforms.uNoise3 = { value: noiseVolume() };
+    shader.uniforms.uCentre = { value: centre.clone() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -83,13 +136,13 @@ export function groundMaterial(planet: PlanetId): THREE.MeshStandardMaterial {
         `#include <common>
         #define PLANET ${id}
         varying vec3 vGW;
-        uniform vec3 uRim; uniform float uRimStrength; uniform float uTime; uniform sampler2D uNoise;
+        uniform vec3 uRim; uniform float uRimStrength; uniform float uTime; uniform highp sampler3D uNoise3; uniform vec3 uCentre;
         ${NOISE}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        vec2 gp = vGW.xz;
+        vec3 gp = vGW - uCentre;
         float gFade = 1.0 - smoothstep(25.0, 110.0, length(vViewPosition));
         // one texture tile is 1/scale metres across: ~90 m, ~12 m and ~2 m
         float gBig = gN(gp * 0.011);
@@ -98,11 +151,11 @@ export function groundMaterial(planet: PlanetId): THREE.MeshStandardMaterial {
         diffuseColor.rgb *= 0.9 + gBig * 0.18 + (gMid - 0.5) * 0.14 * gFade + (gFine - 0.5) * 0.08 * gFade;
         #if PLANET == 1
           // lighter, yellower streaks where the grass is drier
-          float dry = smoothstep(0.55, 0.75, gN(vec2(gp.x * 0.02, gp.y * 0.055) + 0.5));
+          float dry = smoothstep(0.55, 0.75, gN(vec3(gp.x * 0.02, gp.y * 0.035, gp.z * 0.055) + 0.5));
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.08, 0.82), dry * 0.6);
         #elif PLANET == 3
           // wind ripples across the sand
-          float rip = sin(gp.x * 1.25 + gp.y * 0.45 + gN(gp * 0.037 + 0.2) * 7.0);
+          float rip = sin(gp.x * 1.25 + gp.z * 0.45 + gp.y * 0.8 + gN(gp * 0.037 + 0.2) * 7.0);
           diffuseColor.rgb *= 1.0 + rip * 0.08 * gFade;
         #elif PLANET == 0
           float spk = step(0.96, gHash(floor(gp * 5.0)));
@@ -114,7 +167,7 @@ export function groundMaterial(planet: PlanetId): THREE.MeshStandardMaterial {
         `#include <emissivemap_fragment>
         #if PLANET == 2
           // glints in the snow that twinkle as you move
-          vec2 gc = floor(gp * 7.0);
+          vec3 gc = floor(gp * 7.0);
           float gh = gHash(gc);
           float glint = step(0.985, gh) * pow(max(0.0, sin(uTime * 2.5 + gh * 60.0 + dot(normalize(vViewPosition), vec3(9.0)))), 6.0);
           totalEmissiveRadiance += vec3(1.2, 1.3, 1.5) * glint * gFade;
@@ -131,7 +184,7 @@ export function groundMaterial(planet: PlanetId): THREE.MeshStandardMaterial {
 }
 
 /** Tufts of grass (one instance per tuft) that sway in the wind. */
-export function grassTufts(spots: { x: number; y: number; z: number; s: number; r: number }[], colors: number[]): THREE.InstancedMesh | null {
+export function grassTufts(spots: { p: THREE.Vector3; q: THREE.Quaternion; s: number; r: number }[], colors: number[]): THREE.InstancedMesh | null {
   if (!spots.length) return null;
   const pos: number[] = [];
   const shade: number[] = [];
@@ -182,8 +235,9 @@ export function grassTufts(spots: { x: number; y: number; z: number; s: number; 
   const up = new THREE.Vector3(0, 1, 0);
   const c = new THREE.Color();
   spots.forEach((s, i) => {
-    q.setFromAxisAngle(up, s.r * Math.PI * 2);
-    m.compose(new THREE.Vector3(s.x, s.y, s.z), q, new THREE.Vector3(s.s, s.s * (0.8 + s.r * 0.5), s.s));
+    // stand up along the ground's own up (spots carry it), turned at random
+    q.setFromAxisAngle(up, s.r * Math.PI * 2).premultiply(s.q);
+    m.compose(s.p, q, new THREE.Vector3(s.s, s.s * (0.8 + s.r * 0.5), s.s));
     mesh.setMatrixAt(i, m);
     mesh.setColorAt(i, c.setHex(colors[Math.floor(s.r * 97) % colors.length]));
   });

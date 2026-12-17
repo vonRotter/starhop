@@ -73,3 +73,50 @@ export class Noise2D {
     return sum / norm;
   }
 }
+
+/** 3D value noise (for heights on a round planet: no seams, no poles). fbm sums octaves. */
+export class Noise3D {
+  private readonly perm = new Uint8Array(512);
+  private readonly vals = new Float32Array(256);
+  constructor(seed: number) {
+    const r = new SeededRandom(seed);
+    const p = Array.from({ length: 256 }, (_, i) => i);
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(r.next() * (i + 1));
+      [p[i], p[j]] = [p[j], p[i]];
+    }
+    for (let i = 0; i < 512; i++) this.perm[i] = p[i & 255];
+    for (let i = 0; i < 256; i++) this.vals[i] = r.next() * 2 - 1;
+  }
+  private v(x: number, y: number, z: number): number {
+    const P = this.perm;
+    return this.vals[P[(P[(P[x & 255] + y) & 255] + z) & 255]];
+  }
+  noise(x: number, y: number, z: number): number {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const zi = Math.floor(z);
+    const xf = x - xi;
+    const yf = y - yi;
+    const zf = z - zi;
+    const u = xf * xf * (3 - 2 * xf);
+    const w = yf * yf * (3 - 2 * yf);
+    const s = zf * zf * (3 - 2 * zf);
+    const a = lerp(lerp(this.v(xi, yi, zi), this.v(xi + 1, yi, zi), u), lerp(this.v(xi, yi + 1, zi), this.v(xi + 1, yi + 1, zi), u), w);
+    const b = lerp(lerp(this.v(xi, yi, zi + 1), this.v(xi + 1, yi, zi + 1), u), lerp(this.v(xi, yi + 1, zi + 1), this.v(xi + 1, yi + 1, zi + 1), u), w);
+    return lerp(a, b, s);
+  }
+  fbm(x: number, y: number, z: number, octaves = 4): number {
+    let sum = 0;
+    let amp = 1;
+    let f = 1;
+    let norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += this.noise(x * f + i * 17.3, y * f, z * f) * amp;
+      norm += amp;
+      amp *= 0.5;
+      f *= 2.03;
+    }
+    return sum / norm;
+  }
+}

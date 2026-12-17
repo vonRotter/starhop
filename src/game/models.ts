@@ -49,6 +49,8 @@ interface Limb {
  * update() walks, swings the arms, tucks the legs in the air; `scanning` raises the scanner and
  * `wave` waves.
  */
+const BEAN_UP = new THREE.Vector3(0, 1, 0);
+
 export class Bean {
   readonly group = new THREE.Group();
   readonly pivot = new THREE.Group();
@@ -64,6 +66,8 @@ export class Bean {
   private wavePhase = 0;
   yaw = 0;
   targetYaw = 0;
+  /** On a round planet: the frame the bean stands in (its up and compass); yaw turns within it. */
+  frame: THREE.Quaternion | null = null;
   /** Raises the scanner in the right hand. */
   scanning = false;
   /** Waves with the left hand. */
@@ -313,7 +317,8 @@ export class Bean {
     let d = this.targetYaw - this.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.yaw += d * Math.min(1, dt * 14);
-    this.group.rotation.y = this.yaw;
+    if (this.frame) this.group.quaternion.setFromAxisAngle(BEAN_UP, this.yaw).premultiply(this.frame);
+    else this.group.rotation.y = this.yaw;
     this.blink -= dt;
     this.eyes.scale.y = this.blink < 0 ? 0.12 : 1;
     if (this.blink < -0.12) this.blink = 2 + Math.random() * 3.5;

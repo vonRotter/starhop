@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { glowTexture } from '../core/palette';
+import type { Globe } from './globe';
+
+const _up = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _w = new THREE.Vector3();
+const Y = new THREE.Vector3(0, 1, 0);
 
 // A small pooled particle system (soft round sprites with per-particle colour, size and fade).
 
@@ -38,6 +44,10 @@ interface P {
   vz: number;
   g: number;
   drag: number;
+  /** Which way is up where it was made (gravity pulls the other way). */
+  ux: number;
+  uy: number;
+  uz: number;
 }
 
 export class Particles {
@@ -49,6 +59,8 @@ export class Particles {
   private readonly ps: P[] = [];
   private next = 0;
   private readonly mat: THREE.ShaderMaterial;
+  /** On a round planet: velocities are given with y as the local up where they are made. */
+  globe: Globe | null = null;
 
   constructor(private readonly n = 800) {
     const g = new THREE.BufferGeometry();
@@ -69,14 +81,15 @@ export class Particles {
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
-    for (let i = 0; i < n; i++) this.ps.push({ life: 0, max: 1, size: 1, grow: 0, vx: 0, vy: 0, vz: 0, g: 0, drag: 0 });
+    for (let i = 0; i < n; i++) this.ps.push({ life: 0, max: 1, size: 1, grow: 0, vx: 0, vy: 0, vz: 0, g: 0, drag: 0, ux: 0, uy: 1, uz: 0 });
   }
 
   setViewport(heightPx: number, fovDeg: number): void {
     this.mat.uniforms.uScale.value = heightPx / (2 * Math.tan((fovDeg * Math.PI) / 360));
   }
 
-  emit(p: THREE.Vector3, v: THREE.Vector3, color: number | THREE.Color, size: number, life: number, opts: { g?: number; grow?: number; drag?: number } = {}): void {
+  /** `opts.world`: v is already a world velocity (wind), not one with y as the local up. */
+  emit(p: THREE.Vector3, v: THREE.Vector3, color: number | THREE.Color, size: number, life: number, opts: { g?: number; grow?: number; drag?: number; world?: boolean } = {}): void {
     const i = this.next;
     this.next = (this.next + 1) % this.n;
     const q = this.ps[i];
@@ -84,6 +97,15 @@ export class Particles {
     q.max = life;
     q.size = size;
     q.grow = opts.grow ?? 0;
+    if (this.globe) this.globe.up(p, _up);
+    else _up.copy(Y);
+    q.ux = _up.x;
+    q.uy = _up.y;
+    q.uz = _up.z;
+    if (this.globe && !opts.world) {
+      _q.setFromUnitVectors(Y, _up);
+      v = _w.copy(v).applyQuaternion(_q);
+    }
     q.vx = v.x;
     q.vy = v.y;
     q.vz = v.z;
@@ -102,7 +124,9 @@ export class Particles {
         continue;
       }
       q.life -= dt;
-      q.vy -= q.g * dt;
+      q.vx -= q.g * dt * q.ux;
+      q.vy -= q.g * dt * q.uy;
+      q.vz -= q.g * dt * q.uz;
       const d = 1 - Math.min(1, q.drag * dt);
       q.vx *= d;
       q.vy *= d;

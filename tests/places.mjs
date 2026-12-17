@@ -60,8 +60,7 @@ const angles = pl.centres.map((c) => Math.atan2(c.z, c.x)).sort((a, b) => a - b)
 const gaps = angles.map((a, i) => (i ? a - angles[i - 1] : a + Math.PI * 2 - angles[angles.length - 1]));
 check(Math.max(...gaps) < Math.PI * 0.8, 'they lie in every direction, no big empty side', gaps.map((g) => Math.round((g * 180) / Math.PI)).join('°, ') + '°');
 
-const star = pl.centres.find((c) => c.id === 'stargazer');
-await sh('goTo', star.x, star.z + 9);
+await sh('goPlace', 'stargazer', 0, 9);
 check(await until(async () => (await sh('places')).seen.includes('stargazer')), 'walking up to the dome finds it');
 const crystals = (await info()).inv.crystal;
 await sh('goNear', 'place:stargazer');
@@ -75,8 +74,7 @@ await page.waitForTimeout(400);
 check((await info()).inv.crystal === crystals + 2, 'listening again gives nothing more');
 
 step('a high stone asks for the jetpack');
-const spire = pl.centres.find((c) => c.id === 'spire');
-await sh('goTo', spire.x + 3, spire.z);
+await sh('goPlace', 'spire', 3, 0);
 check(await until(async () => (await prompt()).toLowerCase().includes('jetpack')), 'below the spire: you need a jetpack', await prompt());
 
 step('the log lists places');
@@ -103,8 +101,7 @@ step('Frost: the warm spring refills air');
 await sh('visit', 'frost');
 await until(async () => (await info()).where === 'frost' && (await info()).mode === 'foot', 20000);
 pl = await sh('places');
-const spring = pl.centres.find((c) => c.id === 'hotspring');
-await sh('goTo', spring.x + 3, spring.z);
+await sh('goPlace', 'hotspring', 3, 0);
 await sh('setAir', 0.3);
 check(await until(async () => (await info()).air > 0.6, 8000), 'air fills up in the spring', `${(await info()).air}`);
 await page.screenshot({ path: `${SHOTS}places-03-spring.png` });

@@ -56,10 +56,16 @@ export interface PlanetDef {
   ground: [number, number, number, number]; // low, mid, high, accent
   sunColor: number;
   ambient: number;
+  /** Radius of the walkable planet (metres; the space view draws it bigger). */
+  size: number;
+  /** Pull at the surface: bigger planets pull harder (1 = Bloom). */
   gravity: number;
   hillAmp: number;
   hillScale: number;
 }
+
+/** Surface gravity grows with the planet's size (same rock all through): Bloom (95 m) is 1. */
+export const gravityOf = (size: number): number => size / 95;
 
 export const PLANETS: PlanetDef[] = [
   {
@@ -74,7 +80,8 @@ export const PLANETS: PlanetDef[] = [
     ground: [0x9a8bd0, 0xb3a5e3, 0xd2c6f4, 0x7ef0e0],
     sunColor: 0xfff0dd,
     ambient: 0.7,
-    gravity: 0.75,
+    size: 60,
+    gravity: gravityOf(60),
     hillAmp: 7,
     hillScale: 0.012,
   },
@@ -90,7 +97,8 @@ export const PLANETS: PlanetDef[] = [
     ground: [0x58b947, 0x7ad65a, 0xa4e36a, 0xffe47a],
     sunColor: 0xfff6e0,
     ambient: 0.75,
-    gravity: 1,
+    size: 95,
+    gravity: gravityOf(95),
     hillAmp: 11,
     hillScale: 0.01,
   },
@@ -107,7 +115,8 @@ export const PLANETS: PlanetDef[] = [
     ground: [0x9fd0f5, 0xd2eafc, 0xffffff, 0xc9b8ff],
     sunColor: 0xeef6ff,
     ambient: 0.8,
-    gravity: 0.9,
+    size: 80,
+    gravity: gravityOf(80),
     hillAmp: 15,
     hillScale: 0.011,
   },
@@ -124,7 +133,8 @@ export const PLANETS: PlanetDef[] = [
     ground: [0xe9a35e, 0xf5c27e, 0xfadca4, 0xffb08a],
     sunColor: 0xfff0d0,
     ambient: 0.7,
-    gravity: 0.85,
+    size: 105,
+    gravity: gravityOf(105),
     hillAmp: 9,
     hillScale: 0.008,
   },

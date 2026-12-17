@@ -61,7 +61,8 @@ export interface PlaceCollider {
 
 /** What a place builder may use from the landing zone. */
 export interface PlaceCtx {
-  scene: THREE.Scene;
+  /** Collects what a place adds; laid out with map coordinates around the place's centre. */
+  scene: THREE.Object3D;
   height(x: number, z: number): number;
   colliders: PlaceCollider[];
   /** Standing here refills the air meter. */
@@ -74,20 +75,26 @@ export interface PlaceCtx {
   movers: { o: THREE.Object3D; kind: 'bob' | 'spin' | 'sway'; base: number; phase: number; amp: number }[];
   /** Spots that puff steam or sparkles. */
   puffs: { p: THREE.Vector3; color: number; rate: number; up: number }[];
+  /** Called before a place is built (the ground's frame moves to its centre)... */
+  begin(def: PlaceDef): void;
+  /** ...and after: sets it onto the planet. Returns the echo stone's and the centre's world points. */
+  end(stone: THREE.Vector3): { stonePos: THREE.Vector3; centre: THREE.Vector3 };
 }
 
 export interface PlaceRt {
   def: PlaceDef;
   stone: THREE.Group;
   stonePos: THREE.Vector3;
+  /** World point of the centre, on the ground. */
+  centre: THREE.Vector3;
   beam: THREE.Mesh;
 }
 
 /** Terrain change for places on this planet at (x, z): added to the height. */
-export function placeShape(planet: PlanetId, x: number, z: number, h: number, centre: (p: PlaceDef) => number): number {
+export function placeShape(planet: PlanetId, dist: (p: PlaceDef) => number, h: number, centre: (p: PlaceDef) => number): number {
   for (const p of PLACES) {
     if (p.planet !== planet) continue;
-    const d = Math.hypot(x - p.x, z - p.z);
+    const d = dist(p);
     if (p.dig && d < p.dig.r * 1.4) {
       const t = d / p.dig.r;
       // a soft bowl with a gentle lip
@@ -167,9 +174,11 @@ function glowAt(ctx: PlaceCtx, x: number, y: number, z: number, color: number, s
 
 /** A pool surface that follows the bowl: a flat disc at `level`. */
 function pool(ctx: PlaceCtx, x: number, z: number, r: number, level: number, color: number, emissive = 0): THREE.Mesh {
-  const w = mesh(sharedGeo(`pool${r}`, () => new THREE.CircleGeometry(r, 40).rotateX(-Math.PI / 2)), toon(color, { transparent: true, opacity: 0.78, emissive }));
+  const w = mesh(sharedGeo(`pool${r}`, () => new THREE.RingGeometry(0.01, r, 40, 5).rotateX(-Math.PI / 2)), toon(color, { transparent: true, opacity: 0.78, emissive }));
   w.position.set(x, level, z);
   w.receiveShadow = true;
+  // a water level follows the round planet
+  w.userData.conform = true;
   ctx.scene.add(w);
   // a shallow floor: you wade knee-deep instead of sinking to the bottom of the bowl
   solid(ctx, x, z, r - 0.6, level - 0.45, level - 6);
@@ -270,8 +279,9 @@ const BUILD: Record<string, Builder> = {
     for (let i = 1; i < 6; i++) {
       const tx = x - i * 5.5;
       const tz = z - i * 3.2;
-      const scorch = mesh(sharedGeo('scorch', () => new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2)), toon(0x6a5a8a, { transparent: true, opacity: 0.55 }));
+      const scorch = mesh(sharedGeo('scorch', () => new THREE.RingGeometry(0.01, 1, 16, 2).rotateX(-Math.PI / 2)), toon(0x6a5a8a, { transparent: true, opacity: 0.55 }));
       scorch.scale.setScalar(3.4 - i * 0.45);
+      scorch.userData.conform = true;
       put(ctx, scorch, tx, ctx.height(tx, tz) + 0.06, tz, false);
     }
     glowAt(ctx, x, y + 5.8, z, 0xff9fd0, 12);
@@ -716,6 +726,7 @@ const BUILD: Record<string, Builder> = {
     for (let i = 0; i < gp.count; i++) p2.setY(i, ctx.height(x + gp.getX(i), z + gp.getZ(i)) + 0.06);
     grass.geometry = g2;
     grass.receiveShadow = true;
+    grass.userData.conform = true;
     ctx.scene.add(grass);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * 6.28 + 0.4;
@@ -788,7 +799,8 @@ const BUILD: Record<string, Builder> = {
 
   glassfield(ctx, d, y, rng) {
     const { x, z } = d;
-    const scorch = mesh(sharedGeo('glassScorch', () => new THREE.CircleGeometry(9, 9).rotateX(-Math.PI / 2)), toon(0xb8703e, { transparent: true, opacity: 0.6 }));
+    const scorch = mesh(sharedGeo('glassScorch', () => new THREE.RingGeometry(0.01, 9, 18, 4).rotateX(-Math.PI / 2)), toon(0xb8703e, { transparent: true, opacity: 0.6 }));
+    scorch.userData.conform = true;
     put(ctx, scorch, x, y + 0.07, z, false);
     const cols = [0xbff6ff, 0xffd6f0, 0xe0ccff, 0xfff6c8];
     for (let i = 0; i < 22; i++) {
@@ -849,6 +861,7 @@ export function buildPlaces(ctx: PlaceCtx, planet: PlanetId, seed: number): Plac
   const beamMat = new THREE.MeshBasicMaterial({ color: 0xbff6ff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (const def of placesOn(planet)) {
     const rng = new SeededRandom(seed * 31 + def.id.length * 7 + def.x);
+    ctx.begin(def);
     const y = ctx.height(def.x, def.z);
     const sp = BUILD[def.id](ctx, def, y, rng);
     const stone = echoStone();
@@ -858,7 +871,8 @@ export function buildPlaces(ctx: PlaceCtx, planet: PlanetId, seed: number): Plac
     beam.position.set(def.x, y, def.z);
     beam.renderOrder = 3;
     ctx.scene.add(beam);
-    out.push({ def, stone, stonePos: sp.clone(), beam });
+    const { stonePos, centre } = ctx.end(sp);
+    out.push({ def, stone, stonePos, centre, beam });
   }
   return out;
 }

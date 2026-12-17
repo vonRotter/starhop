@@ -93,6 +93,9 @@ export function skyEnvironment(renderer: THREE.WebGLRenderer, top: number, horiz
 export type MoteKind = 'sparkle' | 'pollen' | 'snow' | 'dust';
 
 /** Motes drifting in a box that follows the camera: pollen, snow, dust or sparkles. */
+const _mq = new THREE.Quaternion();
+const _mv = new THREE.Vector3();
+
 export class Motes {
   readonly points: THREE.Points;
   private readonly seed: Float32Array;
@@ -133,24 +136,33 @@ export class Motes {
     this.points.frustumCulled = false;
   }
 
-  update(dt: number, at: THREE.Vector3): void {
+  /**
+   * Drifts the motes and keeps them in a box round `at`, laid out in `frame` (its +y is the local
+   * up), so snow falls down and dust blows along the ground anywhere on a round planet.
+   */
+  update(dt: number, at: THREE.Vector3, frame: THREE.Quaternion): void {
     this.t += dt;
     const p = this.points.geometry.getAttribute('position') as THREE.BufferAttribute;
     const a = p.array as Float32Array;
     const fall = this.kind === 'snow' ? -1.4 : this.kind === 'dust' ? 0 : 0.25;
     const wind = this.kind === 'dust' ? 2.2 : this.kind === 'snow' ? 0.4 : 0.15;
+    const inv = _mq.copy(frame).invert();
     for (let i = 0; i < this.n; i++) {
       const s = this.seed[i];
       const k = i * 3;
-      a[k] += (Math.sin(this.t * 0.5 + s * 20) * 0.3 + wind) * dt;
-      a[k + 1] += (fall + Math.sin(this.t * 0.8 + s * 31) * 0.2) * dt * (0.6 + s * 0.8);
-      a[k + 2] += Math.cos(this.t * 0.4 + s * 17) * 0.3 * dt;
-      for (const [o, c] of [[0, at.x], [2, at.z]] as [number, number][]) {
-        if (a[k + o] < c - this.half) a[k + o] += this.half * 2;
-        else if (a[k + o] > c + this.half) a[k + o] -= this.half * 2;
-      }
-      if (a[k + 1] > at.y + this.height) a[k + 1] -= this.height;
-      else if (a[k + 1] < at.y - 2) a[k + 1] += this.height;
+      // into the frame, relative to `at`
+      const l = _mv.set(a[k] - at.x, a[k + 1] - at.y, a[k + 2] - at.z).applyQuaternion(inv);
+      l.x += (Math.sin(this.t * 0.5 + s * 20) * 0.3 + wind) * dt;
+      l.y += (fall + Math.sin(this.t * 0.8 + s * 31) * 0.2) * dt * (0.6 + s * 0.8);
+      l.z += Math.cos(this.t * 0.4 + s * 17) * 0.3 * dt;
+      const w = this.half * 2;
+      l.x -= Math.floor((l.x + this.half) / w) * w;
+      l.z -= Math.floor((l.z + this.half) / w) * w;
+      l.y -= Math.floor((l.y + 2) / this.height) * this.height;
+      l.applyQuaternion(frame);
+      a[k] = l.x + at.x;
+      a[k + 1] = l.y + at.y;
+      a[k + 2] = l.z + at.z;
     }
     p.needsUpdate = true;
   }
