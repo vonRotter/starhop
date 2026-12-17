@@ -248,7 +248,7 @@ await page.screenshot({ path: `${SHOTS}round-swim-pond.png` });
 await page.keyboard.down('KeyW');
 const pw0 = Date.now();
 while ((await info()).swim && Date.now() - pw0 < 30000) await page.waitForTimeout(150);
-await page.waitForTimeout(1500);
+await gameWait(1.5); // walk on up the bank (game time: a busy computer runs slower)
 await page.keyboard.up('KeyW');
 i = await info();
 check(!i.swim && Math.hypot(i.pos[0] + 14, i.pos[2] - 118) > 9, 'and can always walk out', `at ${i.pos.join(', ')}`);

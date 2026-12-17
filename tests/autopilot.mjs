@@ -34,6 +34,12 @@ async function until(cond, max = 8000) {
   }
   return false;
 }
+/** Waits for `secs` of game time (a slow or busy computer runs the game slower than real time). */
+async function gameWait(secs, max = 60000) {
+  const t0 = (await info()).t;
+  const r0 = Date.now();
+  while ((await info()).t - t0 < secs && Date.now() - r0 < max) await page.waitForTimeout(80);
+}
 /** Presses a key and holds it across a few frames. */
 async function press(key) {
   await page.keyboard.down(key);
@@ -68,7 +74,7 @@ await sh('goNear', 'ship');
 await press('KeyE');
 check(await until((i) => i.mode === 'air', 20000), 'boarded and took off');
 await until((i) => i.toast === null, 6000);
-await page.waitForTimeout(2500);
+await gameWait(2.5); // past the 1.6 s take-off, when L is not read yet
 
 let i;
 let gone;
@@ -98,7 +104,7 @@ check(await until((i) => i.mode === 'foot', 60000), 'and it sets down');
 await sh('goNear', 'ship');
 await press('KeyE');
 await until((i) => i.mode === 'air', 20000);
-await page.waitForTimeout(2500);
+await gameWait(2.5);
 
 step('in the air: Z on, Z off');
 await press('KeyZ');
