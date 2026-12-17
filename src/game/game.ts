@@ -244,7 +244,7 @@ export class Game {
   private draw(scene: THREE.Scene): void {
     if (this.quality === 'low') liteSwap(scene, true);
     scene.environment = this.quality === 'high' ? ((scene.userData.env as THREE.Texture | undefined) ?? null) : null;
-    if (this.surface && scene === this.surface.scene) this.surface.hemi.intensity = this.surface.def.ambient * (scene.environment ? 1 : 1.3) * (1 - 0.45 * this.surface.dusk);
+    if (this.surface && scene === this.surface.scene) this.surface.hemi.intensity = this.surface.def.ambient * (scene.environment ? 1 : 1.3) * (1 - this.surface.dim);
     if (this.quality === 'high') this.post.draw(scene, this.camera);
     else this.renderer.render(scene, this.camera);
   }
@@ -1454,7 +1454,14 @@ export class Game {
     surf.collideP(p.pos, 0.55, 1.6);
     // the ship stands in the way too
     const sh = this.ship.pos;
-    const pa = surf.alt(p.pos);
+    let pa = surf.alt(p.pos);
+    // in the cave: mind your head
+    const ceil = surf.caveCeil(p.pos, pa);
+    if (ceil !== null && pa + 1.75 > ceil) {
+      pa = Math.max(surf.groundAtP(p.pos, pa), ceil - 1.75);
+      g.setAlt(p.pos, pa);
+      if (p.vy > 0) p.vy = 0;
+    }
     if (surf.ground(p.pos, sh) < 2.8 && pa < surf.alt(sh) + 0.6) {
       const sd = g.up(sh, _v2);
       g.step(sd, g.towards(sd, g.up(p.pos, _v3), _v3), 2.8, _v);
@@ -1471,6 +1478,7 @@ export class Game {
     } else if (pa > ground + 0.15) p.onGround = false;
     else if (p.onGround) g.setAlt(p.pos, ground); // stick to slopes walking down
     this.carryFrame(p.pos);
+    this.inCave = surf.inCave(p.pos);
     // model
     const hs = Math.hypot(p.vx, p.vz);
     if (hs > 0.5) this.bean.face(p.vx, p.vz);
@@ -1575,8 +1583,13 @@ export class Game {
       target.lerp(_v2.copy(target).lerp(this.lastAim, 0.5), this.shoulder);
     }
     const want = off.applyQuaternion(this.frameQ).add(target);
-    const g = surf.heightUnder(want) + 0.8;
-    if (surf.alt(want) < g) surf.globe.setAlt(want, g);
+    if (surf.cave && (this.inCave || surf.inCave(want))) {
+      // in the cave the camera stays between the walls
+      surf.cave.keepCamera(target, want);
+    } else {
+      const g = surf.heightUnder(want) + 0.8;
+      if (surf.alt(want) < g) surf.globe.setAlt(want, g);
+    }
     if (this.cine > 0) this.cine -= dt;
     this.camera.position.lerp(want, dampFactor(this.cine > 0 ? 2.5 : 14, dt));
     this.camera.up.copy(this.frameUp);
@@ -1687,6 +1700,8 @@ export class Game {
     let bestScore = -1;
     this.camera.getWorldDirection(_v2);
     for (const c of surf.scannables) {
+      // no scanning through the rock: cave creatures from inside the cave only, and the other way round
+      if (!!(c as { cave?: boolean }).cave !== this.inCave) continue;
       const cpos = surf.lift(c.obj.position, c.centerY * c.obj.scale.y, _v);
       const d = cpos.distanceTo(p.pos);
       if (d > range + 6) continue;
@@ -2118,6 +2133,7 @@ export class Game {
         bolt: { ...this.state.npc.bolt, ready: questReady(this.state, 'bolt') },
         py: this.surface ? this.surface.alt(this.player.pos) : this.player.pos.y,
         biome: this.surface ? (this.inCave ? 'cave' : this.surface.biomeUnder(this.mode === 'foot' ? this.player.pos : this.ship.pos)) : null,
+        inCave: this.inCave,
         lands: [...this.state.lands],
         air: Math.round(this.air * 100) / 100,
         storm: this.surface?.storm ? { phase: this.surface.storm.phase, amount: Math.round(this.surface.storm.amount * 100) / 100, sheltered: this.surface.sheltered(this.player.pos), fogFar: Math.round((this.surface.scene.fog as THREE.Fog).far) } : null,
@@ -2176,6 +2192,15 @@ export class Game {
           const c = surf.scannables.find((x) => x.species === what);
           pos = c ? c.obj.position.clone() : null;
           dist = 5;
+          if (c && pos && surf.creatures.find((x) => x.uid === c.uid)?.cave) {
+            // cave creatures: stand on the cave floor near it, not on the hill above
+            this.standNear(pos, 2.2, surf.alt(pos) + 1);
+            this.inCave = surf.inCave(this.player.pos);
+            this.footYaw = this.yawTo(pos);
+            this.footPitch = 0.2;
+            this.snapFootCamera(5, 2);
+            return true;
+          }
         } else {
           const n = surf.resources.find((r) => !r.done && r.kind === (what as ResourceId) && (surf.alt(r.group.position) - surf.heightUnder(r.group.position) < 1) !== high);
           pos = n ? n.group.position : null;
@@ -2230,10 +2255,42 @@ export class Game {
       /** Every creature and plant here: its kind, the land it stands in, and whether it may live there. */
       wildlife: () =>
         this.surface?.creatures.map((c) => {
-          const b = this.surface!.biome(c.dir);
-          return { species: c.species, kind: c.kind, biome: b, ok: c.biomes.includes(b) };
+          const land = this.surface!.landOf(c);
+          return { species: c.species, kind: c.kind, biome: land, ok: (c.biomes as string[]).includes(land), alt: this.surface!.alt(c.obj.position) - c.model.hover, ground: this.surface!.heightUnder(c.obj.position) };
         }) ?? [],
       /** Turns the view (and the astronaut's heading) by da radians; sets the camera pitch. */
+      /** Stands the astronaut on the cave floor at u (0 = mouth .. 1 = far end), facing deeper in (or out); u < 0 is out in the ravine (-1 = its top end), facing the mouth. */
+      goCave: (u: number, out = false) => {
+        const surf = this.surface;
+        if (!surf?.cave || this.mode !== 'foot') return false;
+        if (u < 0) {
+          const p = surf.cave.rampPoint(-u, this.player.pos);
+          surf.globe.setAlt(p, surf.groundAtP(p, 500));
+          this.player.vx = this.player.vz = this.player.vy = 0;
+          this.carryFrame(p);
+          this.inCave = false;
+          this.footYaw = this.yawTo(surf.cave.floorPoint(0.05));
+          this.footPitch = 0.15;
+          this.snapFootCamera(7, 3);
+          return true;
+        }
+        const p = surf.cave.floorPoint(u, 0, this.player.pos);
+        surf.globe.setAlt(p, surf.alt(p) + 0.05);
+        this.player.vx = this.player.vz = this.player.vy = 0;
+        this.carryFrame(p);
+        this.inCave = surf.inCave(p);
+        this.footYaw = this.yawTo(surf.cave.floorPoint(out ? u - 0.1 : u + 0.1));
+        this.footPitch = 0.15;
+        this.snapFootCamera(5, 2);
+        return true;
+      },
+      /** The cave: whether you are in it, and the floor and the ground above you. */
+      cave: () => {
+        const surf = this.surface;
+        if (!surf?.cave) return null;
+        const p = this.player.pos;
+        return { inCave: this.inCave, alt: surf.alt(p), ground: surf.heightUnder(p), ceil: surf.caveCeil(p) };
+      },
       look: (da: number, pitch = 0.3) => {
         this.footYaw += da;
         this.footPitch = pitch;

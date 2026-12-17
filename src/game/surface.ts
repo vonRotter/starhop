@@ -9,6 +9,7 @@ import { Bean, makeCrate, makeCreature, makeDome, makeGear, makeMast, makeProbe,
 import type { NpcId } from './state';
 import { SPECIES, speciesById, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
 import { BIOMES, biomeAt, biomeBlend, type BiomeId } from './biomes';
+import { CAVE_AT, Cave } from './cave';
 import { animateStone, buildPlaces, hushStone, placeShape, placesOn, type PlaceCtx, type PlaceDef, type PlaceRt } from './places';
 
 // One planet: a small round world (a cube-sphere heightmap, see globe.ts) with toon shading,
@@ -49,6 +50,8 @@ export interface Creature extends Scannable {
   roam: number;
   /** The lands it may wander in (it never leaves them). */
   biomes: readonly BiomeId[];
+  /** Lives in Bloom's cave (walks on the cave floor, never leaves it). */
+  cave?: boolean;
   wait: number;
   speed: number;
   shy: boolean;
@@ -252,6 +255,8 @@ export class Surface {
   private readonly sky: THREE.Mesh;
   private readonly clouds: { o: THREE.Group; axis: THREE.Vector3; speed: number }[] = [];
   private readonly blinkers: THREE.Mesh[] = [];
+  /** Bloom's moss cave under the forest. */
+  readonly cave: Cave | null = null;
   /** Little steaming vents in Frost's basin (world points at their mouths). */
   private readonly fumaroles: THREE.Vector3[] = [];
   private terrain: THREE.Mesh | null = null;
@@ -317,6 +322,13 @@ export class Surface {
 
     for (const p of placesOn(def.id)) this.placeDirs.set(p.id, this.dirOf(p.x, p.z));
     if (def.id === 'pebble') for (const [x, z, r] of CRATERS) this.craterDirs.push({ d: this.dirOf(x, z), r });
+    if (def.id === 'bloom') {
+      const cd = this.dirOf(CAVE_AT.x, CAVE_AT.z);
+      (this as { cave: Cave | null }).cave = new Cave(this.globe, this.base(cd));
+      // keep trees and rocks out of the ravine in front of the mouth
+      const m = this.cave!.world(0, 0, -22);
+      this.keepOut.push({ d: this.globe.up(m), r: 9 });
+    }
     this.buildTerrain();
     const rng = new SeededRandom(def.seed * 13 + 1);
     this.buildPad();
@@ -482,6 +494,18 @@ export class Surface {
     return biomeAt(this.def.id, d);
   }
 
+  /** Inside the cave: world point p with feet at height a. */
+  inCave(p: THREE.Vector3, a = this.alt(p)): boolean {
+    return !!this.cave?.contains(p, a);
+  }
+
+  /** The cave's ceiling over p (feet at height a), when inside. */
+  caveCeil(p: THREE.Vector3, a = this.alt(p)): number | null {
+    if (!this.cave?.contains(p, a)) return null;
+    const l = this.cave.local(this.globe.up(p, _d), _w);
+    return this.cave.at(l.x, l.z)?.ceil ?? null;
+  }
+
   /** Which land is under world point p. */
   biomeUnder(p: THREE.Vector3): BiomeId {
     return biomeAt(this.def.id, this.globe.up(p, _d));
@@ -513,6 +537,13 @@ export class Surface {
 
   /** The shape of the land over direction d, with the places dug or levelled in. */
   private raw(d: THREE.Vector3): number {
+    const h = this.rawPlaces(d);
+    if (!this.cave) return h;
+    const l = this.cave.local(d, _w);
+    return this.cave.shape(l.x, l.z, h);
+  }
+
+  private rawPlaces(d: THREE.Vector3): number {
     return placeShape(
       this.def.id,
       (p: PlaceDef) => this.globe.arc(this.placeDirs.get(p.id)!, d),
@@ -561,6 +592,7 @@ export class Surface {
   private buildTerrain(): void {
     this.globe.build((d) => this.raw(d));
     const geo = this.globe.geometry();
+    this.cave?.cutGround(geo);
     const p = geo.getAttribute('position') as THREE.BufferAttribute;
     const nrm = geo.getAttribute('normal') as THREE.BufferAttribute;
     const colors = new Float32Array(p.count * 3);
@@ -618,6 +650,7 @@ export class Surface {
 
   /** Highest surface to stand on under world point p, at or a step below height a. */
   groundAtP(p: THREE.Vector3, a = this.alt(p), radius = 0.4): number {
+    if (this.cave?.contains(p, a)) return this.cave.floorAt(this.globe.up(p, _d2)) ?? this.globe.heightUnder(p);
     const d = this.globe.up(p, _d2);
     let g = this.globe.heightAt(d);
     const R = this.globe.r;
@@ -640,6 +673,7 @@ export class Surface {
 
   /** Pushes a world point out of colliders it is inside (below their tops), along the ground. */
   collideP(p: THREE.Vector3, radius: number, height = 1.6): void {
+    if (this.cave?.keep(p, this.alt(p), radius)) return;
     const R = this.globe.r;
     const C = this.globe.c;
     const len = p.distanceTo(C);
@@ -757,7 +791,7 @@ export class Surface {
   /** Stands a creature on the ground at its direction, facing along fwd. */
   private poseCreature(c: Creature): void {
     const o = c.obj;
-    const h = this.globe.heightAt(c.dir);
+    const h = (c.cave ? this.cave?.floorAt(c.dir) : null) ?? this.globe.heightAt(c.dir);
     o.position.copy(this.globe.c).addScaledVector(c.dir, this.globe.r + h + c.model.hover);
     Globe.basis(c.dir, c.fwd, o.quaternion);
   }
@@ -1049,6 +1083,139 @@ export class Surface {
     this.addCreature(rng, 'shellby', 5);
     this.addCreature(rng, 'flutter', 5);
     this.addCreature(rng, 'mossback', 4, undefined, 16);
+    this.buildCave(rng);
+  }
+
+  /** Bloom's moss cave: the tube, a ring of boulders round the mouth, glowing things and its driplings. */
+  private buildCave(rng: SeededRandom): void {
+    const cave = this.cave!;
+    const mat = toon(0xffffff, { vertexColors: true, rough: 0.93 });
+    mat.side = THREE.DoubleSide;
+    this.scene.add(cave.mesh(mat));
+    this.scene.add(cave.facade(mat));
+    // the mouth: boulders round the opening, laid out in the cave's frame
+    this.fr = cave.frame;
+    const { cx, cz } = cave.frame;
+    const g0 = cave.g0;
+    for (let i = 0; i < 9; i++) {
+      const a = -0.35 + (i / 8) * (Math.PI + 0.7);
+      const sc = rng.range(1.1, 1.7);
+      const b = mesh(sharedGeo(`rock${i % 3}`, () => faceted(new THREE.DodecahedronGeometry(1, 0))), toon(i % 2 ? 0x6a6488 : 0x7a7498));
+      b.scale.set(sc, sc * 0.9, sc * 1.3);
+      b.rotation.set(rng.next(), rng.next() * 6, rng.next());
+      b.position.set(cx + Math.cos(a) * 3.5, g0 - 1.2 + Math.sin(a) * 3.3, cz - 14.6);
+      b.castShadow = true;
+      this.put(b);
+    }
+    // moss hanging over the mouth
+    for (let i = 0; i < 7; i++) {
+      const strand = mesh(sharedGeo('mossStrand', () => new THREE.CylinderGeometry(0.06, 0.02, 1, 4).translate(0, -0.5, 0)), toon(0x5a9a3a), cx - 1.8 + i * 0.6, g0 + 1.6, cz - 14.2);
+      strand.scale.y = rng.range(0.6, 1.4);
+      this.put(strand);
+    }
+    this.fr = this.globe.pad;
+    // inside: glowing toadstools along the walls, crystals, roots from the ceiling, a pool
+    const capCols = [0x7ef0e0, 0x9fe86a, 0xffd27a];
+    for (let i = 0; i < 18; i++) {
+      const u = 0.06 + (i / 18) * 0.88;
+      const side = (i % 2 ? 1 : -1) * cave.widthAt(u) * rng.range(0.6, 0.85);
+      const p = cave.floorPoint(u, side);
+      const g = new THREE.Group();
+      const col = capCols[i % 3];
+      const n = rng.int(2, 4);
+      for (let k = 0; k < n; k++) {
+        const t = new THREE.Group();
+        t.position.set(rng.range(-0.4, 0.4), 0, rng.range(-0.4, 0.4));
+        t.add(mesh(sharedGeo('caveStalk', () => new THREE.CylinderGeometry(0.05, 0.07, 0.35, 6).translate(0, 0.17, 0)), toon(COLORS.cream)));
+        const cap = mesh(sphereGeo(0.2, 12, 8), toon(col, { emissive: darken(col, 0.55), rough: 0.3 }), 0, 0.38, 0);
+        cap.scale.y = 0.5;
+        t.add(cap);
+        t.scale.setScalar(rng.range(0.7, 1.5));
+        g.add(t);
+      }
+      this.putWorld(g, p);
+    }
+    for (let i = 0; i < 8; i++) {
+      const u = 0.15 + rng.next() * 0.8;
+      const p = cave.floorPoint(u, (i % 2 ? 1 : -1) * cave.widthAt(u) * 0.8);
+      const g = new THREE.Group();
+      const col = i % 2 ? 0xc9a8ff : 0x9ff0ff;
+      for (let k = 0; k < 3; k++) {
+        const c = mesh(sharedGeo('frostGem', () => faceted(new THREE.OctahedronGeometry(0.4, 0).scale(1, 2.4, 1))), toon(col, { emissive: darken(col, 0.4), rough: 0.15 }), rng.range(-0.3, 0.3), 0.4, rng.range(-0.3, 0.3));
+        c.rotation.set(rng.range(-0.5, 0.5), rng.next() * 6, rng.range(-0.5, 0.5));
+        c.scale.setScalar(rng.range(0.5, 0.9));
+        g.add(c);
+      }
+      this.putWorld(g, p);
+    }
+    for (let i = 0; i < 26; i++) {
+      const u = 0.05 + rng.next() * 0.9;
+      const p = cave.floorPoint(u, rng.range(-0.35, 0.35) * cave.widthAt(u));
+      const top = cave.ceilAt(p);
+      if (top === null) continue;
+      const len = rng.range(0.6, 1.8);
+      const root = mesh(sharedGeo('caveRoot', () => new THREE.CylinderGeometry(0.05, 0.02, 1, 4).translate(0, -0.5, 0)), toon(i % 3 ? 0x5a9a3a : 0x8a6a4a));
+      root.scale.y = len;
+      this.globe.setAlt(p, top - 0.25);
+      this.putWorld(root, p);
+    }
+    // a still pool in the second chamber, lit from below
+    const pool = cave.floorPoint(0.8, 0);
+    const water = mesh(sphereGeo(1, 20, 8), toon(0x3fb8e8, { transparent: true, opacity: 0.75, emissive: 0x0a4a70, rough: 0.05 }));
+    water.scale.set(2.2, 0.06, 1.8);
+    this.globe.setAlt(pool, this.alt(pool) + 0.03);
+    this.putWorld(water, pool);
+    // a few soft lights so the walls show
+    for (const [u, col, full] of [[0.3, 0x7ef0e0, 9], [0.8, 0x9fd8ff, 11], [0.55, 0xffd27a, 5]] as [number, number, number][]) {
+      const lp = cave.floorPoint(u, 0);
+      this.globe.setAlt(lp, this.alt(lp) + 2.2);
+      const light = new THREE.PointLight(col, full, 16, 1.2);
+      light.userData.full = full;
+      light.position.copy(lp);
+      this.scene.add(light);
+      this.caveLights.push(light);
+    }
+    // the cave's own creatures
+    for (let i = 0; i < 4; i++) {
+      const at = cave.floorPoint([0.3, 0.45, 0.75, 0.85][i], rng.range(-1, 1));
+      this.addCaveCreature('dripling', i, this.globe.up(at));
+    }
+  }
+
+  /** Stands an object at world point p, upright along the ground's up there. */
+  private putWorld(o: THREE.Object3D, p: THREE.Vector3): void {
+    o.quaternion.premultiply(_q.setFromUnitVectors(_d.set(0, 1, 0), this.globe.up(p, _d2)));
+    o.position.copy(p);
+    this.scene.add(o);
+  }
+
+  private addCaveCreature(species: SpeciesId, i: number, d: THREE.Vector3): void {
+    const model = makeCreature(species);
+    const fwd = this.globe.towards(d, new THREE.Vector3(1, 0.3, 0.2), new THREE.Vector3());
+    const c: Creature = {
+      uid: `${this.def.id}.${species}.${i}`,
+      species,
+      kind: 'creature',
+      obj: model.group,
+      centerY: model.hover + 0.5,
+      model,
+      home: d.clone(),
+      target: d.clone(),
+      dir: d.clone(),
+      fwd,
+      roam: 7,
+      biomes: speciesById(species).biomes,
+      cave: true,
+      wait: 1 + i,
+      speed: SPEED[species] ?? 1.2,
+      shy: false,
+      moving: 0,
+      phase: i * 2.3,
+    };
+    this.scene.add(model.group);
+    this.creatures.push(c);
+    this.scannables.push(c);
+    this.poseCreature(c);
   }
 
   /** Bloom's far side: a reedy marsh round a still lake, right opposite the pad. */
@@ -1355,6 +1522,7 @@ export class Surface {
     const k = biomeBlend(this.def.id, up).outer;
     if (Math.abs(k - this.dusk) < 0.002) return;
     this.dusk = k;
+    this.dim = 0.45 * k;
     this.sun.intensity = lerp(2.2, 0.8, k);
     const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
     (u.uTop.value as THREE.Color).copy(this.skyTop).lerp(DUSK_TOP, k);
@@ -1363,7 +1531,24 @@ export class Surface {
   }
 
   /** 0 in daylight, 1 deep in Pebble's Glowwood. */
-  dusk = 0;
+  private dusk = 0;
+  /** How much of the fill light to take away (dusk in the Glowwood, the dark of the cave). */
+  dim = 0;
+  /** 0 outside, 1 well inside the cave (eases in and out). */
+  private caveK = 0;
+
+  /** Inside the cave it is dark but for the glowing moss, mushrooms and crystals. */
+  private updateCaveLight(dt: number, player: THREE.Vector3): void {
+    const want = this.inCave(player) ? 1 : 0;
+    const k = this.caveK + (want - this.caveK) * Math.min(1, dt * 2.5);
+    if (Math.abs(k - this.caveK) < 0.001 && k === want) return;
+    this.caveK = k;
+    this.dim = 0.72 * k;
+    this.sun.intensity = lerp(2.2, 0.25, k);
+    for (const l of this.caveLights) l.intensity = lerp(0.6, 1, k) * (l.userData.full as number);
+  }
+
+  private readonly caveLights: THREE.PointLight[] = [];
 
   /** Shows which places are already found (no light column) and heard (quiet stone). */
   markPlaces(seen: string[], heard: string[]): void {
@@ -1430,6 +1615,7 @@ export class Surface {
     this.motes?.update(dt, focus, frame);
     (this.sky.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
     if (this.def.id === 'pebble') this.updateDusk(up);
+    if (this.cave) this.updateCaveLight(dt, player);
     if (this.storm) this.storm.windW.copy(this.storm.wind).applyQuaternion(frame);
     if (this.storm && dt > 0) this.updateStorm(dt, focus, frame);
     if (this.wreckSmoke && Math.random() < dt * 5) {
@@ -1524,7 +1710,7 @@ export class Surface {
             const a = Math.random() * Math.PI * 2;
             g.towards(c.home, _d.set(Math.cos(a), Math.sin(a), Math.cos(a * 1.7 + 1)), t);
             g.step(c.home, t, 4 + Math.random() * Math.max(2, c.roam - 4), c.target);
-            if (c.biomes.includes(this.biome(c.target))) break;
+            if (this.allowed(c, c.target)) break;
             c.target.copy(c.home);
           }
         }
@@ -1535,7 +1721,7 @@ export class Surface {
           g.towards(c.dir, c.target, t);
           g.step(c.dir, t, Math.min(d, speed * dt), _w);
           // it never walks out of its own land
-          if (c.biomes.includes(this.biome(_w))) c.dir.copy(_w);
+          if (this.allowed(c, _w)) c.dir.copy(_w);
           else {
             c.target.copy(c.dir);
             c.wait = 0.5 + Math.random();
@@ -1552,11 +1738,27 @@ export class Surface {
         this.collideP(c.obj.position, c.model.radius, 1);
         g.up(c.obj.position, c.dir);
         // pushed out of its land by a rock: stay put instead
-        if (!c.biomes.includes(this.biome(c.dir))) c.dir.copy(_w);
+        if (!this.allowed(c, c.dir)) c.dir.copy(_w);
         this.poseCreature(c);
       }
       c.model.animate(time + c.phase, c.moving);
     }
+  }
+
+  /** May creature c stand at direction d? (in its own lands, or inside the cave for cave ones) */
+  private allowed(c: Creature, d: THREE.Vector3): boolean {
+    if (c.cave) {
+      const l = this.cave!.local(d, _d2);
+      const q = this.cave!.at(l.x, l.z);
+      return !!q && q.d < q.wall - c.model.radius;
+    }
+    return c.biomes.includes(this.biome(d));
+  }
+
+  /** The land a creature stands in (the cave counts as its own). */
+  landOf(c: Creature): BiomeId | 'outside' {
+    if (c.cave) return this.cave?.floorAt(c.dir) != null ? 'cave' : 'outside';
+    return this.biome(c.dir);
   }
 
   /** True when some species on this planet has any scannable left to find. */
