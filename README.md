@@ -37,6 +37,19 @@ sandstorms every minute or so: the view closes in and the wind pushes you, unles
 the far side of a mesa. In space, the **ring race** loops around Pebble through an asteroid belt
 (fly through the first ring to start; 🥇 38 s, 🥈 52 s, 🥉 75 s).
 
+**Water.** Mirror Pond, the Warm Spring, the Oasis, the Jelly Nursery and Bloom's marsh lake can be
+swum in: wade in at the edge, float with head and shoulders out where it is deep (slower, bobbing
+on the surface, with ripples), and walk out wherever the bottom comes up again. Nobody drowns, and a
+jump gets you out onto a bank or the pond's island. Three of Frost's seven geysers (the ones for
+Bolt's sensors) lie within 40 m of the pad; each sits on a low terrace of mineral crust and lets off
+a plume of steam between bursts that shows over the rise as you walk to it.
+
+**Camera and markers on foot.** When a small creature is close in front of you, the camera eases up
+and looks down over the astronaut's head (and back again a moment after); if the astronaut still
+stands right in the way, it turns see-through. A marker for something round the far side of the
+planet is never drawn through the ground: it shows faintly on the horizon in the direction to walk,
+with a little arrow over it.
+
 **Places.** Every landing zone has four or five landmarks spread around the pad, so each direction
 has something to walk to; until you find one, a faint light column marks it. Pebble: the Stargazer
 Dome, Glow Hollow, the Fallen Star, Pip's first lander and the Lookout Spire. Bloom: the Great Tree
@@ -126,7 +139,10 @@ reload and Continue, quest log, Norwegian, a fake gamepad, and with `FULL=1` als
 the ring race, gears and a sandstorm with shelter, Pip's star party, log pictures and a reload.
 `ONLY_M2=1` runs just that part, `SKIP_M2=1` leaves it out. `tests/autopilot.mjs` checks that the autopilot and
 auto-landing hand control back (Z, steering) and that their messages go away. It fails on any console error or
-warning. `tests/planets.mjs` takes screenshots of every planet. Set `CHROME` to the Chromium binary if it is not at
+warning. `tests/round.mjs` checks the round planets: walking round and back, gravity by size, lands, the
+cave, the moss face's lighting, a small creature in front of the astronaut staying in view,
+swimming in and out of water, the geysers' distance and markers over the horizon.
+`tests/planets.mjs` takes screenshots of every planet. Set `CHROME` to the Chromium binary if it is not at
 `/opt/pw-browsers/...`.
 
 Built with three.js and TypeScript (Vite). All code and models were written by Claude

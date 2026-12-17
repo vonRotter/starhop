@@ -223,6 +223,8 @@ export class Surface {
   /** Landmarks with echo stones (see places.ts). */
   places: PlaceRt[] = [];
   readonly airSpots: { d: THREE.Vector3; r: number }[] = [];
+  /** Water you can swim in (ponds, springs, the marsh lake): direction, radius, surface height. */
+  readonly waters: { d: THREE.Vector3; r: number; level: number }[] = [];
   readonly bouncePads: { d: THREE.Vector3; top: number; r: number }[] = [];
   private readonly chimes: { d: THREE.Vector3; note: number; cool: number; head: THREE.Object3D }[] = [];
   private readonly movers: PlaceCtx['movers'] = [];
@@ -267,6 +269,7 @@ export class Surface {
   private readonly pending = {
     colliders: [] as { x: number; z: number; r: number; top: number; bottom: number }[],
     airSpots: [] as { x: number; z: number; r: number }[],
+    waters: [] as { x: number; z: number; r: number; level: number }[],
     bouncePads: [] as { x: number; z: number; top: number; r: number }[],
     chimes: [] as { x: number; z: number; note: number; cool: number; head: THREE.Object3D }[],
     puffs: [] as PlaceCtx['puffs'],
@@ -462,6 +465,7 @@ export class Surface {
       height: (x, z) => this.height(x, z),
       colliders: P.colliders,
       airSpots: P.airSpots,
+      waters: P.waters,
       bouncePads: P.bouncePads,
       chimes: P.chimes,
       movers: this.movers,
@@ -473,6 +477,7 @@ export class Surface {
         for (const o of [...this.collector.children]) this.scene.add(this.place(o));
         for (const c of P.colliders.splice(0)) this.solid(c.x, c.z, c.r, c.top, c.bottom);
         for (const a of P.airSpots.splice(0)) this.airSpots.push({ d: this.dirOf(a.x, a.z), r: a.r });
+        for (const a of P.waters.splice(0)) this.waters.push({ d: this.dirOf(a.x, a.z), r: a.r, level: a.level });
         for (const b of P.bouncePads.splice(0)) this.bouncePads.push({ d: this.dirOf(b.x, b.z), top: b.top, r: b.r });
         for (const c of P.chimes.splice(0)) this.chimes.push({ d: this.dirOf(c.x, c.z), note: c.note, cool: 0, head: c.head });
         for (const f of P.puffs.splice(0)) this.puffs.push({ ...f, p: this.w(f.p.x, f.p.y, f.p.z) });
@@ -492,6 +497,14 @@ export class Surface {
   /** Which land (biome) is under direction d. */
   biome(d: THREE.Vector3): BiomeId {
     return biomeAt(this.def.id, d);
+  }
+
+  /** The surface height of the water over world point p, or null where there is none. */
+  waterAt(p: THREE.Vector3): number | null {
+    if (!this.waters.length) return null;
+    const d = this.globe.up(p, _d);
+    for (const w of this.waters) if (this.globe.arc(w.d, d) < w.r) return w.level;
+    return null;
   }
 
   /** Inside the cave: world point p with feet at height a. */
@@ -644,6 +657,7 @@ export class Surface {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const terrain = new THREE.Mesh(geo, groundMaterial(this.def.id, C));
     terrain.receiveShadow = true;
+    terrain.name = 'ground';
     this.terrain = terrain;
     this.scene.add(terrain);
   }
@@ -716,6 +730,22 @@ export class Surface {
       x = Math.cos(a) * s;
       z = Math.sin(a) * s;
       if (!this.blocked(x, z, clear)) break;
+    }
+    return { x, z, y: this.height(x, z) };
+  }
+
+  /** A spot `s` metres from the pad in the direction of p, nudged round until it is clear. */
+  private pullIn(p: { x: number; z: number }, s: number): { x: number; z: number; y: number } {
+    let a = Math.atan2(p.z, p.x);
+    let x = 0;
+    let z = 0;
+    for (let k = 0; k < 16; k++) {
+      x = Math.cos(a) * s;
+      z = Math.sin(a) * s;
+      const d = this.dirOf(x, z, _d2);
+      const apart = this.geysers.every((g) => this.globe.arc(g.d, d) > 16);
+      if (apart && !this.blocked(x, z, 4)) break;
+      a += 0.3;
     }
     return { x, z, y: this.height(x, z) };
   }
@@ -1228,6 +1258,7 @@ export class Surface {
     water.userData.conform = true;
     water.receiveShadow = true;
     this.put(water);
+    this.waters.push({ d: new THREE.Vector3(0, -1, 0), r: MARSH_LAKE.r - 1.5, level: MARSH_LAKE.level });
     // lily pads on the water
     for (let i = 0; i < 12; i++) {
       const a = rng.next() * Math.PI * 2;
@@ -1292,12 +1323,22 @@ export class Surface {
     // geysers
     // geysers: one by the pad, two more on this side, and four in the steam basin far round
     for (let i = 0; i < 7; i++) {
-      const p = i === 0 ? { x: 26, z: -14, y: this.height(26, -14) } : this.spotIn(rng, i < 3 ? ['snowfield', 'ridges'] : ['basin'], 4, 28);
+      let p = i === 0 ? { x: 26, z: -14, y: this.height(26, -14) } : this.spotIn(rng, i < 3 ? ['snowfield', 'ridges'] : ['basin'], 4, 28);
+      // the two others on this side come in close (a short walk, just over the first rise),
+      // keeping the direction they were given
+      if (i === 1 || i === 2) p = this.pullIn(p, i === 1 ? 36 : 40);
       const vent = mesh(sharedGeo('vent', () => new THREE.TorusGeometry(1.3, 0.45, 8, 16)), toon(0x9ab8d8), p.x, p.y + 0.15, p.z);
       vent.rotation.x = Math.PI / 2;
       const hole = mesh(sharedGeo('hole', () => new THREE.CircleGeometry(1.1, 16)), toon(0x2b4a6a), p.x, p.y + 0.12, p.z);
       hole.rotation.x = -Math.PI / 2;
       this.put(vent, hole);
+      // a low terrace of mineral crust round the vent, in soft bands, so a geyser is a place
+      // you can pick out from a way off and not just a hole in the snow
+      for (let k = 0; k < 2; k++) {
+        const terrace = mesh(sharedGeo(`sinter${k}`, () => new THREE.CylinderGeometry(2.4 + k * 1.3, 2.7 + k * 1.5, 0.3, 20)), toon(k ? 0xbfe8e0 : 0xf2d6b8, { rough: 0.85 }), p.x, p.y + 0.05 - k * 0.12, p.z);
+        terrace.receiveShadow = true;
+        this.put(terrace);
+      }
       const g: Geyser = { x: p.x, z: p.z, y: p.y, pos: this.w(p.x, p.y, p.z), d: this.dirOf(p.x, p.z), q: this.globe.quatOf(this.fr, p.x, p.z), ventAt: vent.position.clone(), timer: rng.range(0, 5), erupting: false, vent, sensor: null };
       this.geysers.push(g);
       if (sensors.includes(i)) this.placeSensor(i);
@@ -1667,9 +1708,10 @@ export class Surface {
         }
         if (this.globe.arc(g.d, pd) < 2.3 && pa < g.y + 3) launch = true;
       } else if (Math.random() < dt * 3) {
+        // a soft plume between bursts, tall enough to show over the rise as you walk to it
         tmp.set(0, 0.4, 0).applyQuaternion(g.q).add(g.pos);
-        vel.set(0, 2, 0);
-        this.fx.emit(tmp, vel, 0xeaf6ff, 1.2, 1.2, { grow: 1.5 });
+        vel.set(0, 3.4, 0);
+        this.fx.emit(tmp, vel, 0xeaf6ff, 1.3, 2.2, { grow: 2.4, drag: 0.15 });
       }
     }
     const pl = this.updatePlaces(dt, time, player);

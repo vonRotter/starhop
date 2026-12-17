@@ -1,7 +1,10 @@
 // Round planets: walking straight on takes you all the way round and back to where you started;
 // small planets pull less (you jump higher); every creature and plant stays in the lands it lives
 // in; Bloom's moss cave can be walked into, has a floor under the hill and a ceiling over you, and
-// its driplings live in it and can be scanned there. Fails on any console error.
+// its driplings live in it and can be scanned there; the moss face over its mouth is lit like the
+// hill; a small creature right in front of you is not hidden; you swim in deep water and can always
+// walk out; Bolt's geysers are near the pad; markers round the far side show over the horizon, not
+// through the planet. Fails on any console error.
 // Run against `npx vite preview --port 4173` (URL env to override).
 import { chromium } from 'playwright';
 import { chromePath, driverNote } from './chrome.mjs';
@@ -153,6 +156,143 @@ while (!(await info()).finds.includes('dripling') && Date.now() - s0 < 20000) aw
 await page.keyboard.up('KeyF');
 check((await info()).finds.includes('dripling'), 'and scanned there');
 await page.screenshot({ path: `${SHOTS}round-cave.png` });
+
+
+step('Bloom: the moss face over the cave mouth is lit like the hill round it');
+await sh('goCave', -1);
+await sh('look', 0, 0.15);
+await gameWait(1.5);
+{
+  // what is under each point of a grid round the mouth: the moss face or the plain ground
+  const hits = await page.evaluate(() => {
+    const out = [];
+    for (let y = 120; y <= 330; y += 14)
+      for (let x = 280; x <= 680; x += 20) {
+        const h = window.__sh.pick(x, y)[0];
+        if (h) out.push({ x, y, what: h.path.includes('caveFace') ? 'face' : h.path.includes('ground') ? 'ground' : 'other', d: h.d });
+      }
+    return out;
+  });
+  const png = (await page.screenshot({ path: `${SHOTS}round-cave-face.png` })).toString('base64');
+  const lum = await page.evaluate(
+    async ([b64, pts]) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const cv = new OffscreenCanvas(img.width, img.height);
+      const cx = cv.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(img, 0, 0);
+      return pts.map((p) => {
+        const [r, g, b] = cx.getImageData(p.x, p.y, 1, 1).data;
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      });
+    },
+    [png, hits],
+  );
+  hits.forEach((h, k) => (h.l = lum[k]));
+  // the moss: the upper part of the face (round the opening it is stone)
+  const face = hits.filter((h) => h.what === 'face').sort((a, b) => a.y - b.y);
+  const moss = face.slice(0, Math.max(1, Math.ceil(face.length * 0.4)));
+  const fd = moss.reduce((a, h) => a + h.d, 0) / moss.length;
+  const hill = hits.filter((h) => h.what === 'ground' && Math.abs(h.d - fd) < 8);
+  const avg = (xs) => xs.reduce((a, h) => a + h.l, 0) / Math.max(1, xs.length);
+  check(moss.length >= 3 && hill.length >= 3, 'the face and the hill beside it are in view', `${moss.length} face, ${hill.length} hill points`);
+  check(avg(moss) > avg(hill) * 0.75, 'the moss face is about as bright as the hill', `face ${avg(moss).toFixed(0)}, hill ${avg(hill).toFixed(0)}`);
+}
+
+step('Bloom: a small creature right in front of you is not hidden by the astronaut');
+for (const [sp, dist] of [['shellby', 2.2], ['shellby', 3.5]]) {
+  await sh('goNear', sp);
+  await sh('look', 0, 0.35);
+  check(await sh('creatureAhead', sp, dist), `a ${sp} stands ${dist} m ahead`);
+  await gameWait(3);
+  const v = await sh('seen', sp);
+  check(v && v.full > 30 && v.share > 0.5, `most of it shows`, v ? `${Math.round(v.share * 100)} % of ${v.full} px, camera lift ${v.peek}, astronaut ${v.beanAlpha}` : 'none');
+}
+// and the camera settles back once it has gone
+await sh('creatureAhead', 'shellby', 30);
+await gameWait(4);
+check((await sh('seen', 'shellby'))?.peek < 0.05, 'the camera settles back when nothing small is close');
+
+step('swimming: the marsh lake on Bloom');
+await sh('goTo', Math.PI * 95 - 28, 0, Math.PI * 95, 0);
+await gameWait(0.5);
+await page.keyboard.down('KeyW');
+let swam = false;
+let lowest = Infinity;
+const sw0 = Date.now();
+let last = (await info()).pos;
+while (Date.now() - sw0 < 90000) {
+  await page.waitForTimeout(150);
+  const i = await info();
+  if (i.swim) {
+    swam = true;
+    lowest = Math.min(lowest, i.py);
+  }
+  last = i.pos;
+  // across the far pole and out the other side
+  if (swam && !i.swim && i.pos[0] < 0) break;
+}
+await page.keyboard.up('KeyW');
+let i = await info();
+check(swam, 'walking into deep water, you swim');
+check(lowest > -1.0 - 1.3, 'afloat at the surface, not on the bottom', `feet at ${lowest.toFixed(2)}, water at -1.0`);
+check(!i.swim && i.pos[0] < 0, 'and you swim across and walk out the other side', `at ${i.pos.join(', ')}`);
+await page.screenshot({ path: `${SHOTS}round-swim-out.png` });
+
+step('swimming: out of Mirror Pond from the middle');
+// the pond is at (-14, 118) on the pad's map
+await sh('goTo', -14 + 4.2, 118, -14 + 30, 118);
+await gameWait(0.8);
+i = await info();
+check(i.swim, 'in the middle of the pond you swim', `feet at ${i.py.toFixed(2)}`);
+await page.screenshot({ path: `${SHOTS}round-swim-pond.png` });
+await page.keyboard.down('KeyW');
+const pw0 = Date.now();
+while ((await info()).swim && Date.now() - pw0 < 30000) await page.waitForTimeout(150);
+await page.waitForTimeout(1500);
+await page.keyboard.up('KeyW');
+i = await info();
+check(!i.swim && Math.hypot(i.pos[0] + 14, i.pos[2] - 118) > 9, 'and can always walk out', `at ${i.pos.join(', ')}`);
+
+step('Frost: the geysers for Bolt are a short walk from the pad');
+await sh('visit', 'frost');
+await gameWait(1);
+const arcs = [];
+for (let k = 0; k < 7; k++) {
+  await sh('set', 'sensors', Array.from({ length: k }, (_, j) => j));
+  const g = await sh('geyser');
+  if (g) arcs.push(Math.round(Math.hypot(g.x, g.z)));
+}
+await sh('set', 'sensors', []);
+const near3 = [...arcs].sort((a, b) => a - b).slice(0, 3);
+check(near3.length === 3 && near3[2] <= 45, 'the three nearest are within 45 m', near3.join(', ') + ' m');
+
+step('markers never show through the planet');
+await sh('visit', 'pebble');
+await gameWait(1);
+await sh('goTo', 0, -18, 9, 5);
+await gameWait(1);
+let mk = await sh('markers');
+let pip = mk.find((m) => m.label === 'Pip');
+check(pip && !pip.over, 'Pip close by: an ordinary marker', JSON.stringify(pip));
+// round the far side: the pad is 85 m round little Pebble, well over the horizon
+await sh('goTo', 0, -85, 0, 0);
+await gameWait(1);
+mk = await sh('markers');
+pip = mk.find((m) => m.label === 'Pip');
+check(pip && pip.over && pip.depth > 10, 'Pip round the far side: shown over the horizon', JSON.stringify(pip));
+const through = mk.filter((m) => !m.over && m.depth > 4);
+check(through.length === 0, 'no marker is drawn through the ground', through.map((m) => `${m.label} ${m.depth} m deep`).join(', ') || `${mk.length} markers`);
+const overEl = await page.$$eval('.marker.over', (els) => els.filter((e) => e.style.display !== 'none').length);
+check(overEl > 0, 'they are drawn faintly, as over the horizon', `${overEl}`);
+await page.screenshot({ path: `${SHOTS}round-markers-horizon.png` });
+// turning round does not bring them back through the ground
+for (const da of [Math.PI / 2, Math.PI / 2, Math.PI / 2]) {
+  await sh('look', da, 0.3);
+  await gameWait(0.4);
+  mk = await sh('markers');
+  const bad = mk.filter((m) => !m.over && m.depth > 4);
+  check(bad.length === 0, 'turned round: still none through the ground', bad.map((m) => m.label).join(', ') || `${mk.length} markers`);
+}
 
 console.log(errors.length ? `\nconsole errors:\n${errors.join('\n')}` : '\nno console errors');
 await browser.close();

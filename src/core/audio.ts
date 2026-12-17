@@ -89,6 +89,7 @@ export const sfx = {
     tone(f * 2, 0.4, 'triangle', 0.05);
   },
   geyser: () => noise(0.9, 0.25, 1500, 400),
+  splash: () => noise(0.45, 0.2, 1600, 500),
   ring: () => {
     tone(988, 0.12, 'triangle', 0.25);
     tone(1480, 0.18, 'triangle', 0.2, 0, 0.07);

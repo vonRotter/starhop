@@ -321,7 +321,7 @@ export class Cave {
     const geo = new THREE.ShapeGeometry(shape, 1);
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
-    const moss = new THREE.Color(0x4f9a36);
+    const moss = new THREE.Color(0x52b032);
     const stone = new THREE.Color(0x5a5470);
     const c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
@@ -337,9 +337,33 @@ export class Cave {
       colors.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    // Face the ravine (the material is double-sided, so a face turned the other way would be lit
+    // from behind), then tilt the normals up: a mossy hillside under the open sky, lit like the
+    // hill round it, not a dark wall facing sideways.
+    const out = this.world(m.l.x - fx, m.l.y, m.l.z - fz, _a).sub(this.world(m.l.x, m.l.y, m.l.z, _b)).normalize();
     geo.computeVertexNormals();
+    const nrm = geo.getAttribute('normal') as THREE.BufferAttribute;
+    let facing = 0;
+    for (let i = 0; i < nrm.count; i++) facing += nrm.getX(i) * out.x + nrm.getY(i) * out.y + nrm.getZ(i) * out.z;
+    const idx = geo.getIndex();
+    if (facing < 0 && idx) {
+      for (let i = 0; i < idx.count; i += 3) {
+        const b = idx.getX(i + 1);
+        idx.setX(i + 1, idx.getX(i + 2));
+        idx.setX(i + 2, b);
+      }
+      geo.computeVertexNormals();
+    }
+    const C = this.globe.c;
+    for (let i = 0; i < nrm.count; i++) {
+      _b.fromBufferAttribute(nrm, i).multiplyScalar(0.45);
+      _a.fromBufferAttribute(pos, i).sub(C).normalize();
+      _b.add(_a).normalize();
+      nrm.setXYZ(i, _b.x, _b.y, _b.z);
+    }
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, material);
+    mesh.name = 'caveFace';
     mesh.receiveShadow = true;
     return mesh;
   }

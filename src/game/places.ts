@@ -68,6 +68,8 @@ export interface PlaceCtx {
   colliders: PlaceCollider[];
   /** Standing here refills the air meter. */
   airSpots: { x: number; z: number; r: number }[];
+  /** Water to swim in: a pool's centre, radius and surface height. */
+  waters: { x: number; z: number; r: number; level: number }[];
   /** Springy caps: landing on one throws you high. */
   bouncePads: { x: number; z: number; top: number; r: number }[];
   /** Flowers that sing a note when you walk past. */
@@ -181,8 +183,8 @@ function pool(ctx: PlaceCtx, x: number, z: number, r: number, level: number, col
   // a water level follows the round planet
   w.userData.conform = true;
   ctx.scene.add(w);
-  // a shallow floor: you wade knee-deep instead of sinking to the bottom of the bowl
-  solid(ctx, x, z, r - 0.6, level - 0.45, level - 6);
+  // wade in at the edge, swim where it is deep (see the game's swimming)
+  ctx.waters.push({ x, z, r, level });
   return w;
 }
 

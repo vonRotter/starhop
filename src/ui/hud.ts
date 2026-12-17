@@ -24,6 +24,10 @@ export interface Marker {
   sub?: string;
   color: string;
   target?: boolean;
+  /** Round the far side of the planet: drawn faintly on the horizon (pos is then that point). */
+  over?: boolean;
+  /** Where the marked thing really is, when it is drawn somewhere else. */
+  at?: THREE.Vector3;
 }
 
 const _v = new THREE.Vector3();
@@ -230,7 +234,9 @@ export class Hud {
         x = 0.5 + Math.max(-0.45, Math.min(0.45, dx));
         y = 0.5 + Math.max(-0.36, Math.min(0.24, dy));
       }
-      el.className = `marker${m.target ? ' target' : ''}${off ? ' edge' : ''}`;
+      el.className = `marker${m.target ? ' target' : ''}${off ? ' edge' : ''}${m.over ? ' over' : ''}`;
+      el.dataset.x = String(Math.round(x * w));
+      el.dataset.y = String(Math.round(y * h));
       el.style.left = `${x * w}px`;
       el.style.top = `${y * h}px`;
       (el.firstChild as HTMLElement).style.background = m.color;

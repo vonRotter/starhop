@@ -65,6 +65,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const LAND_H = 1.75;
 const BEAN_SCALE = 1.4;
 const PAD_TOP = 0.37;
+/** How deep the astronaut's feet hang when swimming (the water comes up to the chest). */
+const SWIM_DEPTH = 0.8;
 
 interface Fade {
   t: number;
@@ -124,6 +126,8 @@ export class Game {
   private readonly frameInv = new THREE.Quaternion();
   /** Inside Bloom's moss cave. */
   inCave = false;
+  /** Afloat in deep water (ponds, springs, the marsh lake). */
+  swimming = false;
   private npcReady: Record<NpcId, boolean> = { pip: false, bolt: false };
   private logTab: LogTab = 'quests';
   private titleAngle = 0;
@@ -152,6 +156,16 @@ export class Game {
   private readonly lastAim = new THREE.Vector3();
   private readonly aimVec = new THREE.Vector3();
   private shoulder = 0;
+  /**
+   * A small creature close by and ahead: the camera lifts and leans towards it so the astronaut
+   * does not hide it (eases in and out, and holds a moment so it does not twitch).
+   */
+  private peek = 0;
+  private peekHold = 0;
+  private readonly peekAt = new THREE.Vector3();
+  /** The astronaut fades a little while standing right between the camera and a small creature. */
+  private beanAlpha = 1;
+  private beanAlphaShown = 1;
   private musicOn = true;
   private spaceParams: FlightParams = SPACE_FLIGHT;
   private airParams: FlightParams = AIR_FLIGHT;
@@ -1446,12 +1460,13 @@ export class Game {
     // move relative to the camera
     const fx = Math.sin(this.footYaw);
     const fz = Math.cos(this.footYaw);
-    const speed = f.run ? 9.5 : 6;
+    // swimming is slower, and glides a little
+    const speed = (f.run ? 9.5 : 6) * (this.swimming ? 0.5 : 1);
     const wx = (fx * f.moveY - fz * f.moveX) * speed;
     const wz = (fz * f.moveY + fx * f.moveX) * speed;
     // slippery ice: you keep sliding and steer slowly
     const slip = p.onGround && surf.slippery(p.pos);
-    const k = dampFactor(p.onGround ? (slip ? 0.9 : 12) : 4, dt);
+    const k = dampFactor(p.onGround ? (slip ? 0.9 : this.swimming ? 3 : 12) : 4, dt);
     p.vx += (wx * (slip ? 1.3 : 1) - p.vx) * k;
     p.vz += (wz - p.vz) * k;
     const grav = 24 * surf.def.gravity;
@@ -1476,7 +1491,7 @@ export class Game {
     const a0 = surf.alt(p.pos);
     p.pos.add(this.wv(p.vx * dt, 0, p.vz * dt, _v));
     // sandstorm wind pushes you unless a mesa shelters you
-    let status: string | null = slip ? `⛸ ${t('slippery')}` : null;
+    let status: string | null = slip ? `⛸ ${t('slippery')}` : this.swimming ? `🌊 ${t('swimming')}` : null;
     if (surf.storm) {
       const st = surf.storm;
       if (st.phase !== this.stormPhase) {
@@ -1515,8 +1530,14 @@ export class Game {
       g.step(sd, g.towards(sd, g.up(p.pos, _v3), _v3), 2.8, _v);
       p.pos.copy(g.c).addScaledVector(_v, g.r + pa);
     }
-    const ground = surf.groundAtP(p.pos, pa);
+    // deep water holds you up at the surface (head and shoulders out); shallow water you wade in,
+    // and where the bottom comes up you walk out again
+    const lvl = surf.waterAt(p.pos);
+    const bottom = surf.groundAtP(p.pos, pa);
+    const float = lvl !== null ? lvl - SWIM_DEPTH : -Infinity;
+    const ground = Math.max(bottom, float);
     const wasAir = !p.onGround;
+    const wasSwimming = this.swimming;
     if (pa <= ground) {
       if (wasAir && p.vy < -6) this.bean.squash(0.7);
       g.setAlt(p.pos, ground);
@@ -1527,10 +1548,28 @@ export class Game {
     else if (p.onGround) g.setAlt(p.pos, ground); // stick to slopes walking down
     this.carryFrame(p.pos);
     this.inCave = surf.inCave(p.pos);
+    this.swimming = float > bottom && p.onGround;
     // model
     const hs = Math.hypot(p.vx, p.vz);
     if (hs > 0.5) this.bean.face(p.vx, p.vz);
     this.bean.group.position.copy(p.pos);
+    if (this.swimming) {
+      // bob on the water, with ripples as you paddle
+      this.bean.group.position.addScaledVector(this.frameUp, Math.sin(this.time * 2.6) * 0.08);
+      if (Math.random() < dt * (hs > 0.5 ? 8 : 1.5)) {
+        _v.copy(p.pos).add(this.wv(rand(-0.8, 0.8), 0, rand(-0.8, 0.8), _v2));
+        surf.globe.setAlt(_v, lvl! + 0.05);
+        surf.fx.emit(_v, _v2.set(rand(-0.6, 0.6), 0.3, rand(-0.6, 0.6)), 0xeaf8ff, 1.1, 0.9, { grow: 2.2, drag: 1 });
+      }
+      if (!wasSwimming) {
+        sfx.splash();
+        for (let n = 0; n < 14; n++) {
+          _v.copy(p.pos);
+          surf.globe.setAlt(_v, lvl! + 0.1);
+          surf.fx.emit(_v, _v2.set(rand(-2.5, 2.5), rand(2, 4.5), rand(-2.5, 2.5)), 0xdff4ff, 0.9, 0.8, { g: 10 });
+        }
+      }
+    }
     this.bean.scanning = !!this.scanAim;
     this.bean.update(dt, clamp(hs / 6, 0, 1.4), p.onGround, p.vy, p.jetting);
     this.hud.jet(s.jetpack && (p.jetFuel < 0.999 || p.jetting), p.jetFuel);
@@ -1614,13 +1653,23 @@ export class Game {
   private footCamera(dt: number): void {
     const p = this.player;
     const surf = this.surface!;
-    const dist = 7.5;
     const fx = Math.sin(this.footYaw);
     const fz = Math.cos(this.footYaw);
+    // a small creature close in front: look down on it over the astronaut's head
+    const small = this.smallCreatureNear();
+    if (small && !this.scanAim) {
+      if (this.peek < 0.02) this.peekAt.copy(small);
+      else this.peekAt.lerp(small, dampFactor(3, dt));
+      this.peekHold = 1.2;
+    } else this.peekHold -= dt;
+    this.peek += ((this.peekHold > 0 ? 1 : 0) - this.peek) * dampFactor(2.2, dt);
+    const dist = 7.5 + 1.2 * this.peek;
+    const pitch = Math.min(1.15, this.footPitch + 0.32 * this.peek);
     const target = _v.copy(p.pos).addScaledVector(this.frameUp, 1.9);
-    const cp = Math.cos(this.footPitch);
+    if (this.peek > 0.01) target.lerp(this.peekAt, 0.35 * this.peek);
+    const cp = Math.cos(pitch);
     // behind and above, in the view frame
-    const off = _v3.set(-fx * cp * dist, Math.sin(this.footPitch) * dist, -fz * cp * dist);
+    const off = _v3.set(-fx * cp * dist, Math.sin(pitch) * dist, -fz * cp * dist);
     // while scanning, step over the shoulder so the astronaut does not hide what is scanned
     this.shoulder += ((this.scanAim ? 1 : 0) - this.shoulder) * dampFactor(6, dt);
     if (this.shoulder > 0.01) {
@@ -1638,14 +1687,91 @@ export class Game {
       const g = surf.heightUnder(want) + 0.8;
       if (surf.alt(want) < g) surf.globe.setAlt(want, g);
     }
+    // and out of the water
+    const lvl = surf.waterAt(want);
+    if (lvl !== null && surf.alt(want) < lvl + 0.6) surf.globe.setAlt(want, lvl + 0.6);
     if (this.cine > 0) this.cine -= dt;
     this.camera.position.lerp(want, dampFactor(this.cine > 0 ? 2.5 : 14, dt));
     this.camera.up.copy(this.frameUp);
     this.camera.lookAt(target);
+    // still in the way (very close): let the creature show through the astronaut
+    this.beanAlpha += ((small && this.beanBlocks(small) ? 0.35 : 1) - this.beanAlpha) * dampFactor(8, dt);
+    this.fadeBean(this.beanAlpha);
     if (Math.abs(this.camera.fov - 65) > 0.05) {
       this.camera.fov += (65 - this.camera.fov) * dampFactor(5, dt);
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /** The middle of the nearest small creature within a few steps, ahead of the camera (or null). */
+  private smallCreatureNear(): THREE.Vector3 | null {
+    const surf = this.surface!;
+    const pp = this.player.pos;
+    let best: THREE.Vector3 | null = null;
+    let bd = 6.5;
+    for (const c of surf.creatures) {
+      if (c.kind !== 'creature' || c.model.hover > 3 || c.model.radius > 1) continue;
+      const o = c.obj.position;
+      if (Math.abs(surf.alt(o) - surf.alt(pp)) > 4) continue;
+      const d = surf.ground(o, pp);
+      if (d >= bd) continue;
+      // ahead: within about 70 degrees of where the camera looks
+      let da = this.yawTo(o) - this.footYaw;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      if (d > 0.8 && Math.abs(da) > 1.2) continue;
+      bd = d;
+      best = surf.lift(o, c.model.hover + 0.45, this.smallAt);
+    }
+    return best;
+  }
+  private readonly smallAt = new THREE.Vector3();
+
+  /** Whether the line from the camera to world point q passes through the astronaut. */
+  private beanBlocks(q: THREE.Vector3): boolean {
+    const feet = this.player.pos;
+    const up = this.frameUp;
+    const top = CHAR_HEIGHT * BEAN_SCALE + 0.05;
+    const cam = this.camera.position;
+    for (let k = 1; k < 16; k++) {
+      const pt = _w.copy(cam).lerp(q, k / 16).sub(feet);
+      const h = pt.dot(up);
+      if (h < 0 || h > top) continue;
+      if (pt.addScaledVector(up, -h).length() < 0.72) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Fades the astronaut (alpha 1 = solid). The materials are shared with other models, so it
+   * draws with its own copies while faded and gets the shared ones back when solid again.
+   */
+  private fadeBean(alpha: number): void {
+    const solid = alpha > 0.985;
+    if (solid && this.beanAlphaShown === 1) return;
+    if (!solid && Math.abs(alpha - this.beanAlphaShown) < 0.01) return;
+    this.beanAlphaShown = solid ? 1 : alpha;
+    this.bean.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || Array.isArray(m.material)) return;
+      const ud = m.userData;
+      if (solid) {
+        if (ud.fadeMat && m.material === ud.fadeMat) m.material = ud.fadeFor;
+        return;
+      }
+      if (!ud.fadeMat || (m.material !== ud.fadeMat && m.material !== ud.fadeFor)) {
+        // first fade, or the graphics level swapped the material: copy what it draws with now
+        ud.fadeFor = m.material;
+        ud.fadeMat = (m.material as THREE.Material).clone();
+        ud.fadeMat.transparent = true;
+        // (a copy leaves out the rim light added at compile time)
+        ud.fadeMat.onBeforeCompile = (m.material as THREE.Material).onBeforeCompile;
+        ud.fadeMat.customProgramCacheKey = (m.material as THREE.Material).customProgramCacheKey;
+        ud.base = (m.material as THREE.Material).opacity;
+      }
+      const fm = ud.fadeMat as THREE.Material;
+      fm.opacity = (ud.base as number) * alpha;
+      m.material = fm;
+    });
   }
 
   private interact(dt: number, useHeld: boolean, scanHeld: boolean): void {
@@ -2142,7 +2268,39 @@ export class Game {
             ];
       this.hud.controls(rows);
     }
+    if (this.surface) this.overHorizon(markers);
+    this.lastMarkers = markers;
     this.hud.markers(this.camera, this.overlay ? [] : markers);
+  }
+
+  private lastMarkers: Marker[] = [];
+
+  /**
+   * A marker whose thing is round the far side of the planet would be drawn on the ground in
+   * front of you, as if it were under your feet. Those are shown faintly on the horizon instead,
+   * in the direction to walk, marked as being over it.
+   */
+  private overHorizon(markers: Marker[]): void {
+    const g = this.surface!.globe;
+    const cam = this.camera.position;
+    const C = g.c;
+    const cd = cam.distanceTo(C);
+    // the planet as a ball just under its base radius: a hill may still hide a marker, as any
+    // landmark can, but the planet itself never sits between you and one that is drawn
+    const R = Math.min(g.r - 1, cd - 1);
+    const cu = g.up(cam, _v3);
+    for (const m of markers) {
+      // closest approach of the line of sight (camera to marker) to the planet's centre
+      const d = _v.subVectors(m.pos, cam);
+      const k = clamp(_v2.subVectors(C, cam).dot(d) / Math.max(d.lengthSq(), 1e-9), 0, 1);
+      if (_v2.copy(cam).addScaledVector(d, k).distanceTo(C) >= R) continue;
+      m.over = true;
+      m.at = m.pos;
+      // on the horizon you see from the camera, the way to the marker's thing
+      const th = Math.acos(clamp(g.r / cd, -1, 1));
+      const tw = g.towards(cu, g.up(m.pos, _w), _w);
+      m.pos = new THREE.Vector3().copy(cu).multiplyScalar(Math.cos(th)).addScaledVector(tw, Math.sin(th)).multiplyScalar(g.r + 2).add(C);
+    }
   }
 
   // ================================================================== test hooks
@@ -2182,6 +2340,7 @@ export class Game {
         py: this.surface ? this.surface.alt(this.player.pos) : this.player.pos.y,
         biome: this.surface ? (this.inCave ? 'cave' : this.surface.biomeUnder(this.mode === 'foot' ? this.player.pos : this.ship.pos)) : null,
         inCave: this.inCave,
+        swim: this.swimming,
         lands: [...this.state.lands],
         air: Math.round(this.air * 100) / 100,
         storm: this.surface?.storm ? { phase: this.surface.storm.phase, amount: Math.round(this.surface.storm.amount * 100) / 100, sheltered: this.surface.sheltered(this.player.pos), fogFar: Math.round((this.surface.scene.fog as THREE.Fog).far) } : null,
@@ -2438,6 +2597,78 @@ export class Game {
           for (let o: THREE.Object3D | null = h.object; o && o !== sc; o = o.parent) path = `${o.type}:${o.name}/` + path;
           return { d: Math.round(h.distance * 10) / 10, path, color: m?.color?.getHexString?.() };
         });
+      },
+      /**
+       * The markers drawn last frame: label, whether shown as over the horizon, and how deep under
+       * the ground the line of sight from the camera to the marked thing goes (a hill: a few metres;
+       * the planet in between: tens).
+       */
+      markers: () =>
+        this.lastMarkers.map((m) => {
+          const surf = this.surface;
+          const at = m.at ?? m.pos;
+          let depth = 0;
+          if (surf) {
+            for (let k = 1; k < 48; k++) {
+              const pt = _w.copy(this.camera.position).lerp(at, k / 48);
+              depth = Math.max(depth, surf.heightUnder(pt) - surf.alt(pt));
+            }
+          }
+          return { label: m.label, over: !!m.over, depth: Math.round(depth * 10) / 10, dist: Math.round(this.camera.position.distanceTo(at)) };
+        }),
+      /** Test setup: stands a creature of this kind `dist` metres ahead of the astronaut (along the view), and keeps it there. */
+      creatureAhead: (species: string, dist: number) => {
+        const surf = this.surface;
+        const c = surf?.creatures.find((x) => x.species === species && !x.cave);
+        if (!surf || !c || this.mode !== 'foot') return false;
+        const g = surf.globe;
+        const pd = g.up(this.player.pos, _v3);
+        const fwd = g.towards(pd, this.wv(Math.sin(this.footYaw), 0, Math.cos(this.footYaw), _v2), _v2);
+        g.step(pd, fwd, dist, c.dir);
+        c.target.copy(c.dir);
+        c.home.copy(c.dir);
+        c.wait = 1e9;
+        c.shy = false;
+        return true;
+      },
+      /**
+       * How much of a creature shows on screen: the pixels it changes with the astronaut there, as a
+       * share of the pixels it changes with the astronaut away (1 = nothing hides it).
+       */
+      seen: (species: string) => {
+        const surf = this.surface;
+        const c = surf?.creatures.find((x) => x.species === species && x.wait > 1e8);
+        if (!surf || !c) return null;
+        const w = 320;
+        const h = Math.round((w * window.innerHeight) / window.innerWidth);
+        const rt = new THREE.WebGLRenderTarget(w, h);
+        const shot = (creature: boolean, bean: boolean): Uint8Array => {
+          c.obj.visible = creature;
+          this.bean.group.visible = bean;
+          this.renderer.setRenderTarget(rt);
+          this.renderer.render(surf.scene, this.camera);
+          const px = new Uint8Array(w * h * 4);
+          this.renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+          return px;
+        };
+        const casts: THREE.Object3D[] = [];
+        c.obj.traverse((o) => {
+          if (o.castShadow) casts.push(o);
+          o.castShadow = false;
+        });
+        const diff = (a: Uint8Array, b: Uint8Array): number => {
+          let n = 0;
+          for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) n++;
+          return n;
+        };
+        const shown = diff(shot(true, true), shot(false, true));
+        const full = diff(shot(true, false), shot(false, false));
+        c.obj.visible = true;
+        this.bean.group.visible = true;
+        for (const o of casts) o.castShadow = true;
+        this.renderer.setRenderTarget(null);
+        rt.dispose();
+        return { shown, full, share: full ? Math.round((shown / full) * 100) / 100 : 0, beanAlpha: Math.round(this.beanAlpha * 100) / 100, peek: Math.round(this.peek * 100) / 100 };
       },
       setSpeed: (n: number) => {
         this.substeps = Math.max(1, Math.round(n));

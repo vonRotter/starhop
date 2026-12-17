@@ -63,6 +63,7 @@ const S: Record<string, [string, string]> = {
   height: ['Height', 'Høyde'],
   autopilotOn: ['Autopilot', 'Autopilot'],
   landingOff: ['Landing stopped: you fly', 'Landing stoppet: du flyr'],
+  swimming: ['Swimming', 'Svømmer'],
   target: ['Target', 'Mål'],
   flyUp: ['Fly up to go to space', 'Fly opp for å dra ut i rommet'],
   oFlyTo: ['Get in your ship and fly to {p}', 'Sett deg i skipet og fly til {p}'],
