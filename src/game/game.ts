@@ -2325,15 +2325,23 @@ export class Game {
       mesa: (exposed = false) => {
         const surf = this.surface;
         if (!surf?.storm || !surf.mesas.length) return false;
-        const m = [...surf.mesas].sort((a, b) => b.r - a.r)[0];
-        const g = surf.globe;
-        // downwind (or upwind) along the ground from the mesa's centre
-        const w = _v2.copy(surf.storm.windW).addScaledVector(m.d, -surf.storm.windW.dot(m.d)).normalize();
-        const k = exposed ? -(m.r + 6) : m.r + 3;
-        const p = this.player.pos.copy(g.c).addScaledVector(g.step(m.d, w, k, _v), g.r + 500);
-        g.setAlt(p, surf.groundAtP(p, 500));
+        const g = surf.globe, st = surf.storm, p = this.player.pos;
+        // the biggest mesa whose upwind side is open (exposed) or whose lee is sheltered: with several mesas, the spot
+        // upwind of one can lie in the lee of another
+        for (const m of [...surf.mesas].sort((a, b) => b.r - a.r)) {
+          // the wind blows in the frame carried along with you: carry it to the mesa first, then take the wind there
+          // (the wind seen from far round the globe points elsewhere once you arrive)
+          this.carryFrame(_v.copy(g.c).addScaledVector(m.d, g.r));
+          st.windW.copy(st.wind).applyQuaternion(this.frameQ);
+          // downwind (or upwind) along the ground from the mesa's centre
+          const w = _v2.copy(st.windW).addScaledVector(m.d, -st.windW.dot(m.d)).normalize();
+          p.copy(g.c).addScaledVector(g.step(m.d, w, exposed ? -(m.r + 6) : m.r + 3, _v), g.r + 500);
+          g.setAlt(p, surf.groundAtP(p, 500));
+          this.carryFrame(p);
+          st.windW.copy(st.wind).applyQuaternion(this.frameQ);
+          if (surf.sheltered(p) !== exposed) break;
+        }
         this.player.vx = this.player.vz = this.player.vy = 0;
-        this.carryFrame(p);
         return true;
       },
       geyser: () => {
