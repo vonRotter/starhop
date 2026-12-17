@@ -1300,6 +1300,620 @@ export function makeCreature(id: SpeciesId): CreatureModel {
       };
       break;
     }
+    case 'rollo': {
+      // A little roller in stone plates: it walks on stubby feet and tucks in to roll when it hurries.
+      const plate = toon(0x9a8bd0, { rough: 0.75 });
+      const plateD = toon(0x6f62a8, { rough: 0.75 });
+      const skin = toon(0xe6dcff, { rough: 0.8 });
+      const body = new THREE.Group();
+      body.position.y = 0.55;
+      inner.add(body);
+      const shell = new THREE.Group();
+      body.add(shell);
+      const dome = mesh(sphereGeo(0.5, 20, 14), plate);
+      dome.scale.set(1, 0.95, 1.15);
+      shell.add(dome);
+      for (let i = -2; i <= 2; i++) {
+        const band = mesh(sharedGeo('rolloBand', () => new THREE.TorusGeometry(0.5, 0.05, 6, 24)), plateD, 0, 0, i * 0.2);
+        band.scale.set(1 - Math.abs(i) * 0.12, 0.95 - Math.abs(i) * 0.12, 1);
+        shell.add(band);
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const stud = mesh(sharedGeo('rolloStud', () => faceted(new THREE.OctahedronGeometry(0.07))), toon(0x7ef0e0, { emissive: 0x1a6a60, rough: 0.2 }), Math.cos(a) * 0.32, 0.42, Math.sin(a) * 0.32 - 0.05);
+        shell.add(stud);
+      }
+      const head = new THREE.Group();
+      head.position.set(0, -0.05, 0.55);
+      const face = mesh(sphereGeo(0.24), skin);
+      face.scale.set(1.1, 0.9, 0.9);
+      head.add(face, mesh(sphereGeo(0.06), toon(COLORS.blush), 0, -0.04, 0.22));
+      eyes(head, 0.07, 0.15, 0.1, 0.07);
+      for (const s of [-1, 1]) {
+        const ear = mesh(sphereGeo(0.07), skin, s * 0.2, 0.17, -0.02);
+        ear.scale.set(0.8, 1.2, 0.5);
+        head.add(ear);
+      }
+      body.add(head);
+      const feet: THREE.Mesh[] = [];
+      for (const [x, z] of [[-0.28, 0.3], [0.28, 0.3], [-0.28, -0.32], [0.28, -0.32]]) {
+        const f = keep(mesh(sphereGeo(0.12), skin, x, 0.1, z));
+        f.scale.set(1, 0.7, 1.2);
+        feet.push(f);
+        inner.add(f);
+      }
+      animate = (t, m) => {
+        // tucked in and rolling when it hurries, walking when it potters about
+        const roll = Math.min(1, m * 1.5);
+        head.scale.setScalar(1 - roll * 0.85);
+        shell.rotation.x = roll > 0.3 ? t * 9 : 0;
+        for (const f of feet) f.visible = roll < 0.6;
+        feet.forEach((f, i) => (f.position.y = 0.1 + Math.max(0, Math.sin(t * 9 + (i % 2) * Math.PI)) * 0.08 * m));
+        body.position.y = 0.55 + Math.sin(t * 2) * 0.02;
+        head.rotation.y = Math.sin(t * 0.8) * 0.4 * (1 - m);
+      };
+      radius = 0.65;
+      break;
+    }
+    case 'moonmoth': {
+      // A fluffy night moth: a white furry body, feathery antennae, and pale wings whose edges glow.
+      const fur = toon(0xf4f0ff, { rough: 0.95 });
+      const body = new THREE.Group();
+      inner.add(body);
+      const thorax = mesh(sphereGeo(0.22, 16, 12), fur, 0, 0, 0.05);
+      thorax.scale.set(1, 1, 1.2);
+      const abd = mesh(sharedGeo('mothAbd', () => new THREE.CapsuleGeometry(0.15, 0.36, 6, 12).rotateX(Math.PI / 2)), toon(0xd8d0f4, { rough: 0.95 }), 0, -0.04, -0.34);
+      const ruff = mesh(sphereGeo(0.26, 14, 10), fur, 0, 0.02, 0.22);
+      ruff.scale.set(1.1, 0.8, 0.5);
+      body.add(thorax, abd, ruff, mesh(sphereGeo(0.16), fur, 0, 0.05, 0.36));
+      eyes(body, 0.1, 0.46, 0.08, 0.07);
+      const feather = toon(0xfff6d8, { emissive: 0x4a4020, rough: 0.6 });
+      for (const s of [-1, 1]) {
+        const ant = new THREE.Group();
+        ant.position.set(s * 0.06, 0.18, 0.42);
+        ant.rotation.set(-0.5, 0, -s * 0.5);
+        ant.add(mesh(sharedGeo('mothStem', () => new THREE.CylinderGeometry(0.012, 0.012, 0.45, 5).translate(0, 0.22, 0)), feather));
+        for (let i = 0; i < 6; i++) {
+          for (const k of [-1, 1]) {
+            const b = mesh(sharedGeo('mothBarb', () => new THREE.CylinderGeometry(0.006, 0.006, 0.12, 4).translate(0, 0.06, 0)), feather, 0, 0.1 + i * 0.055, 0);
+            b.rotation.z = k * (1.1 - i * 0.08);
+            ant.add(b);
+          }
+        }
+        body.add(ant);
+      }
+      const mat = wingMat('moonmoth', () => new THREE.MeshStandardMaterial({ color: 0xe8f4ff, emissive: 0x3a78b0, emissiveIntensity: 0.6, side: THREE.DoubleSide, roughness: 0.7, transparent: true, opacity: 0.92 }));
+      const glow = wingMat('moonmothEdge', () => new THREE.MeshStandardMaterial({ color: 0x9ff0ff, emissive: 0x7fe8ff, emissiveIntensity: 1.2, side: THREE.DoubleSide }));
+      const wings: THREE.Group[] = [];
+      for (const s of [-1, 1]) {
+        const w = new THREE.Group();
+        w.position.set(s * 0.12, 0.06, 0.05);
+        const fore = mesh(wingGeo('mothFore', 0.9, 0.55, 0.35), mat);
+        fore.rotation.x = Math.PI / 2;
+        const edge = mesh(wingGeo('mothFore', 0.9, 0.55, 0.35), glow, 0, -0.01, 0);
+        edge.rotation.x = Math.PI / 2;
+        edge.scale.setScalar(1.06);
+        const hind = mesh(wingGeo('mothHind', 0.6, 0.1, 0.55), mat, 0, -0.005, -0.12);
+        hind.rotation.x = Math.PI / 2;
+        // two round eye spots
+        const spot = mesh(sphereGeo(0.07, 10, 8), toon(0x7b6fd0, { rough: 0.5 }), 0.55, 0.01, 0.12);
+        spot.scale.y = 0.2;
+        w.add(edge, fore, hind, spot);
+        w.scale.x = s;
+        wings.push(w);
+        inner.add(w);
+      }
+      hover = 1.6;
+      animate = (t) => {
+        const f = Math.sin(t * 7) * 0.6 + 0.3;
+        wings[0].rotation.z = -f;
+        wings[1].rotation.z = f;
+        inner.position.y = Math.sin(t * 1.4) * 0.35;
+        inner.rotation.z = Math.sin(t * 0.9) * 0.15;
+      };
+      radius = 0.6;
+      break;
+    }
+    case 'crystalfern': {
+      // A fern grown of crystal: arching glassy fronds with glowing leaflets, curled tips.
+      const stemM = toon(0x6fb8d8, { rough: 0.3 });
+      const leafM = toon(0x9ff0ff, { emissive: 0x1a6a80, rough: 0.15 });
+      const fronds: THREE.Group[] = [];
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + (i % 2) * 0.3;
+        const f = new THREE.Group();
+        f.rotation.y = a;
+        const len = 1.1 + (i % 3) * 0.2;
+        f.add(mesh(tube(`fernArch${i % 3}`, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, len * 0.9, len * 0.25), new THREE.Vector3(0, len * 0.75, len * 0.75), 0.03), stemM));
+        for (let k = 1; k < 7; k++) {
+          const u = k / 7;
+          // along the arch (the same curve as the stem)
+          const y = 2 * (1 - u) * u * len * 0.9 + u * u * len * 0.75;
+          const z = 2 * (1 - u) * u * len * 0.25 + u * u * len * 0.75;
+          for (const s of [-1, 1]) {
+            const l = mesh(sharedGeo('fernLeaf', () => faceted(new THREE.OctahedronGeometry(0.08).scale(2.2, 0.4, 1))), leafM, s * 0.12 * (1 - u * 0.5), y, z);
+            l.rotation.y = s * 0.4;
+            l.scale.setScalar(1 - u * 0.5);
+            f.add(l);
+          }
+        }
+        const curl = mesh(sharedGeo('fernCurl', () => new THREE.TorusGeometry(0.07, 0.02, 5, 10, Math.PI * 1.5)), leafM, 0, len * 0.75, len * 0.78);
+        curl.rotation.y = Math.PI / 2;
+        f.add(curl);
+        fronds.push(f);
+        inner.add(f);
+      }
+      inner.add(mesh(sharedGeo('fernBase', () => faceted(new THREE.IcosahedronGeometry(0.22, 0))), toon(0x5a5478), 0, 0.05, 0));
+      animate = (t) => {
+        fronds.forEach((f, i) => (f.rotation.x = Math.sin(t * 0.9 + i) * 0.06));
+      };
+      break;
+    }
+    case 'mossback': {
+      // A slow, gentle grazer that carries a little mossy hill on its back, with a toadstool and a flower.
+      const hide = toon(0x8a6a4a, { rough: 0.85 });
+      const hideL = toon(0xc9a27a, { rough: 0.85 });
+      const moss = toon(0x6a9a3a, { rough: 0.95 });
+      const mossL = toon(0x8fc24a, { rough: 0.95 });
+      const body = new THREE.Group();
+      inner.add(body);
+      const belly = mesh(sphereGeo(0.62, 20, 14), hide, 0, 0.78, 0);
+      belly.scale.set(1, 0.72, 1.3);
+      body.add(belly);
+      const hill = mesh(sphereGeo(0.6, 20, 12), moss, 0, 1.02, -0.05);
+      hill.scale.set(1.02, 0.62, 1.28);
+      body.add(hill);
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4;
+        const r = 0.15 + (i % 3) * 0.15;
+        const b = mesh(sphereGeo(0.2, 10, 8), i % 2 ? mossL : moss, Math.cos(a) * r, 1.28 - r * 0.35, Math.sin(a) * r * 1.2 - 0.05);
+        b.scale.set(1, 0.6, 1);
+        body.add(b);
+      }
+      // a toadstool and a flower growing on top
+      body.add(mesh(sharedGeo('mbStalk', () => new THREE.CylinderGeometry(0.04, 0.05, 0.22, 6).translate(0, 0.11, 0)), toon(COLORS.cream), 0.18, 1.36, 0.1));
+      const cap = mesh(sphereGeo(0.12, 12, 8), toon(COLORS.coral), 0.18, 1.58, 0.1);
+      cap.scale.y = 0.55;
+      body.add(cap, mesh(sphereGeo(0.025, 6, 4), toon(COLORS.white), 0.22, 1.63, 0.17));
+      body.add(mesh(sharedGeo('mbStem', () => new THREE.CylinderGeometry(0.015, 0.015, 0.3, 4).translate(0, 0.15, 0)), toon(COLORS.leaf), -0.22, 1.32, -0.2));
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        body.add(mesh(sphereGeo(0.045, 8, 6), toon(COLORS.candyYellow), -0.22 + Math.cos(a) * 0.06, 1.63, -0.2 + Math.sin(a) * 0.06));
+      }
+      body.add(mesh(sphereGeo(0.035, 8, 6), toon(COLORS.tangerine), -0.22, 1.64, -0.2));
+      const head = new THREE.Group();
+      head.position.set(0, 0.72, 0.78);
+      const skull = mesh(sphereGeo(0.32, 16, 12), hide);
+      skull.scale.set(1.05, 0.85, 1);
+      const muzzle = mesh(sphereGeo(0.2), hideL, 0, -0.1, 0.22);
+      muzzle.scale.set(1.2, 0.75, 0.8);
+      head.add(skull, muzzle);
+      for (const s of [-1, 1]) head.add(mesh(sphereGeo(0.03, 6, 4), toon(COLORS.ink), s * 0.07, -0.06, 0.38));
+      eyes(head, 0.1, 0.24, 0.14, 0.08);
+      // sleepy lids
+      for (const s of [-1, 1]) {
+        const lid = mesh(sphereGeo(0.09, 12, 8), hide, s * 0.14, 0.14, 0.25);
+        lid.scale.set(1.05, 0.55, 1.05);
+        head.add(lid);
+      }
+      for (const s of [-1, 1]) {
+        const ear = mesh(sphereGeo(0.1), hide, s * 0.3, 0.12, -0.08);
+        ear.scale.set(1.3, 0.5, 0.8);
+        ear.rotation.z = s * 0.4;
+        head.add(ear);
+      }
+      body.add(head);
+      const legs: THREE.Group[] = [];
+      for (const [x, z] of [[-0.36, 0.45], [0.36, 0.45], [-0.36, -0.5], [0.36, -0.5]]) {
+        const hip = new THREE.Group();
+        hip.position.set(x, 0.5, z);
+        hip.add(mesh(hang('mbLeg', 0.15, 0.13, 0.4, 8), hide));
+        const foot = mesh(sphereGeo(0.16), hideL, 0, -0.42, 0.03);
+        foot.scale.set(1, 0.5, 1.15);
+        hip.add(foot);
+        legs.push(hip);
+        inner.add(hip);
+      }
+      animate = (t, m) => {
+        legs.forEach((l, i) => (l.rotation.x = Math.sin(t * 4 + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.35 * m));
+        body.rotation.z = Math.sin(t * 4) * 0.03 * m;
+        head.rotation.x = 0.15 + Math.sin(t * 0.6) * 0.12 * (1 - m);
+        head.rotation.y = Math.sin(t * 0.35) * 0.3 * (1 - m);
+      };
+      radius = 1.0;
+      break;
+    }
+    case 'lilyhop': {
+      // A round marsh frog that wears a lily pad for a hat, with a pink flower on top.
+      const skin = toon(0x58c87a, { rough: 0.4 });
+      const skinL = toon(0xc8f0a8, { rough: 0.5 });
+      const body = new THREE.Group();
+      inner.add(body);
+      const ball = mesh(sphereGeo(0.45, 20, 14), skin, 0, 0.42, 0);
+      ball.scale.set(1.15, 0.85, 1);
+      const belly = mesh(sphereGeo(0.34), skinL, 0, 0.36, 0.17);
+      belly.scale.set(1.1, 0.8, 0.7);
+      body.add(ball, belly);
+      for (const s of [-1, 1]) {
+        const bump = mesh(sphereGeo(0.17), skin, s * 0.22, 0.75, 0.12);
+        body.add(bump);
+        const spot = mesh(sphereGeo(0.06), toon(0x3a9a5a), s * 0.32, 0.55, -0.2);
+        spot.scale.z = 0.4;
+        body.add(spot);
+        const foot = mesh(sphereGeo(0.15), skin, s * 0.36, 0.06, 0.12);
+        foot.scale.set(1.1, 0.35, 1.4);
+        body.add(foot);
+        const hand = mesh(sphereGeo(0.08), skin, s * 0.24, 0.1, 0.36);
+        hand.scale.set(1.2, 0.5, 1);
+        body.add(hand);
+      }
+      eyes(body, 0.82, 0.22, 0.22, 0.11);
+      smile(body, 0.5, 0.42, 0.14);
+      for (const s of [-1, 1]) {
+        const ch = mesh(sphereGeo(0.06), toon(COLORS.blush), s * 0.3, 0.55, 0.34);
+        ch.scale.set(1, 0.6, 0.4);
+        body.add(ch);
+      }
+      // the lily pad hat (a disc with a notch) and its flower
+      const hat = new THREE.Group();
+      hat.position.set(0, 0.92, -0.04);
+      hat.rotation.x = -0.15;
+      const pad = mesh(sharedGeo('lilyPad', () => new THREE.CylinderGeometry(0.42, 0.42, 0.04, 20, 1, false, 0.3, Math.PI * 2 - 0.6)), toon(0x3fae5a, { rough: 0.5 }));
+      hat.add(pad);
+      const petal = toon(COLORS.candyPink, { rough: 0.5 });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const p = mesh(sharedGeo('lilyPetal', () => new THREE.SphereGeometry(0.07, 10, 8).translate(0, 0.07, 0)), petal, Math.cos(a) * 0.04, 0.03, Math.sin(a) * 0.04);
+        p.scale.set(0.9, 1.4, 0.4);
+        p.rotation.set(0, -a + Math.PI / 2, 0);
+        p.rotateX(0.7);
+        hat.add(p);
+      }
+      hat.add(mesh(sphereGeo(0.045, 8, 6), toon(COLORS.candyYellow), 0, 0.07, 0));
+      body.add(hat);
+      animate = (t, m) => {
+        const hop = Math.max(0, Math.sin(t * 5));
+        body.position.y = hop * (0.1 + 0.45 * m);
+        body.rotation.x = -hop * 0.25 * m;
+        const sq = 1 - (1 - hop) * 0.15;
+        body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+        hat.rotation.z = Math.sin(t * 2) * 0.08;
+      };
+      radius = 0.55;
+      break;
+    }
+    case 'bubblereed': {
+      // Marsh reeds that grow round, see-through bubble pods at their tips; the pods swell and shrink.
+      const reed = toon(0x6aa86a, { rough: 0.6 });
+      const podM = toon(0xbff6ff, { transparent: true, opacity: 0.55, emissive: 0x1a5a60, rough: 0.05 });
+      const pods: THREE.Mesh[] = [];
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.39;
+        const r = 0.08 + (i % 3) * 0.12;
+        const h = 1.0 + ((i * 0.37) % 1) * 0.9;
+        const stalk = new THREE.Group();
+        stalk.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+        stalk.rotation.set(Math.sin(a) * 0.12, 0, Math.cos(a) * 0.12);
+        stalk.add(mesh(sharedGeo(`reed${i % 3}`, () => new THREE.CylinderGeometry(0.02, 0.035, h, 5).translate(0, h / 2, 0)), reed));
+        const pod = keep(mesh(sphereGeo(0.12, 14, 10), podM, 0, h + 0.08, 0));
+        pod.add(mesh(sphereGeo(0.03, 6, 4), basic(COLORS.white), 0.04, 0.05, 0.08));
+        pods.push(pod);
+        stalk.add(pod);
+        inner.add(stalk);
+      }
+      for (let i = 0; i < 4; i++) {
+        const leaf = mesh(sharedGeo('reedLeaf', () => new THREE.ConeGeometry(0.06, 0.9, 4).translate(0, 0.45, 0)), reed, 0, 0, 0);
+        leaf.rotation.set(0.35, (i / 4) * Math.PI * 2, 0);
+        inner.add(leaf);
+      }
+      animate = (t) => {
+        pods.forEach((p, i) => p.scale.setScalar(0.85 + Math.sin(t * 1.6 + i * 1.3) * 0.2));
+      };
+      break;
+    }
+    case 'dripling': {
+      // A cave droplet with a glowing heart: see-through blue, it wobbles along and bends its tip.
+      const jelly = toon(0x7fd8ff, { transparent: true, opacity: 0.7, emissive: 0x1a4a70, rough: 0.05 });
+      const body = new THREE.Group();
+      inner.add(body);
+      const drop = keep(mesh(lathe('dripBody', [[0, 0], [0.3, 0.04], [0.42, 0.2], [0.4, 0.42], [0.28, 0.62], [0.12, 0.8], [0.03, 0.92], [0, 0.95]], 22), jelly));
+      body.add(drop);
+      const heart = keep(mesh(sphereGeo(0.14, 14, 10), toon(0xfff3a8, { emissive: 0xffc040, rough: 0.3 }), 0, 0.3, -0.02));
+      body.add(heart);
+      eyes(body, 0.42, 0.34, 0.13, 0.09);
+      smile(body, 0.28, 0.39, 0.05);
+      const feet: THREE.Mesh[] = [];
+      for (const s of [-1, 1]) {
+        const f = keep(mesh(sphereGeo(0.08), jelly, s * 0.18, 0.04, 0.12));
+        f.scale.set(1.1, 0.5, 1.3);
+        feet.push(f);
+        inner.add(f);
+      }
+      animate = (t, m) => {
+        const w = Math.sin(t * 6);
+        body.scale.set(1 + w * 0.06, 1 - w * 0.07, 1 + w * 0.06);
+        body.rotation.z = Math.sin(t * 1.3) * 0.12;
+        body.position.y = Math.abs(Math.sin(t * 6)) * 0.05 * m;
+        heart.scale.setScalar(1 + Math.sin(t * 3) * 0.15);
+        feet[0].position.z = 0.12 + Math.sin(t * 8) * 0.06 * m;
+        feet[1].position.z = 0.12 - Math.sin(t * 8) * 0.06 * m;
+      };
+      radius = 0.45;
+      break;
+    }
+    case 'fluffowl': {
+      // A round snow owl: tufted ears, a heart-shaped face, enormous eyes, little wings that flap.
+      const down = toon(0xf4efff, { rough: 0.95 });
+      const downD = toon(0xc9bce8, { rough: 0.95 });
+      const body = new THREE.Group();
+      inner.add(body);
+      const ball = mesh(sphereGeo(0.5, 20, 14), down, 0, 0.6, 0);
+      ball.scale.set(1, 1.05, 0.95);
+      body.add(ball);
+      for (let i = 0; i < 7; i++) {
+        const chev = mesh(sharedGeo('owlChev', () => new THREE.TorusGeometry(0.05, 0.015, 4, 8, Math.PI)), downD, ((i % 3) - 1) * 0.12, 0.42 + Math.floor(i / 3) * 0.12, 0.45);
+        chev.rotation.z = Math.PI;
+        body.add(chev);
+      }
+      const head = new THREE.Group();
+      head.position.set(0, 0.92, 0.05);
+      const disc = mesh(sphereGeo(0.34, 18, 12), toon(0xffffff, { rough: 0.9 }), 0, 0, 0.18);
+      disc.scale.set(1.15, 0.95, 0.45);
+      head.add(disc);
+      for (const s of [-1, 1]) {
+        const ring = mesh(sphereGeo(0.15, 14, 10), toon(0xffd23f, { rough: 0.4 }), s * 0.15, 0.02, 0.27);
+        ring.scale.z = 0.4;
+        head.add(ring);
+        const tuft = mesh(sharedGeo('owlTuft', () => new THREE.ConeGeometry(0.08, 0.26, 6).translate(0, 0.13, 0)), downD, s * 0.24, 0.22, 0);
+        tuft.rotation.z = -s * 0.5;
+        head.add(tuft);
+      }
+      eyes(head, 0.02, 0.31, 0.15, 0.1);
+      const beak = mesh(sharedGeo('owlBeak', () => new THREE.ConeGeometry(0.05, 0.12, 5).rotateX(Math.PI / 2 + 0.6)), toon(COLORS.tangerine), 0, -0.1, 0.36);
+      head.add(beak);
+      body.add(head);
+      const wings: THREE.Group[] = [];
+      for (const s of [-1, 1]) {
+        const w = new THREE.Group();
+        w.position.set(s * 0.45, 0.7, -0.02);
+        const f = mesh(sphereGeo(0.24, 12, 10), downD, 0, -0.15, 0);
+        f.scale.set(0.35, 1, 0.75);
+        w.add(f);
+        wings.push(w);
+        body.add(w);
+      }
+      for (const s of [-1, 1]) {
+        for (let k = -1; k <= 1; k++) body.add(mesh(sharedGeo('owlToe', () => new THREE.CapsuleGeometry(0.03, 0.08, 3, 6).rotateX(Math.PI / 2)), toon(COLORS.tangerine), s * 0.16 + k * 0.05, 0.05, 0.14));
+      }
+      animate = (t, m) => {
+        // owls turn their heads a long way round
+        head.rotation.y = Math.sin(t * 0.5) * 1.1 * (1 - m);
+        head.rotation.z = Math.sin(t * 0.8) * 0.12;
+        const hop = Math.abs(Math.sin(t * 7));
+        body.position.y = hop * 0.25 * m;
+        const f = m * (0.4 + Math.sin(t * 14) * 0.4);
+        wings[0].rotation.z = -f;
+        wings[1].rotation.z = f;
+      };
+      radius = 0.55;
+      break;
+    }
+    case 'steamray': {
+      // A warm-coloured ray that glides over the steam vents: wavy wing edges, a thin tail, freckles.
+      const skin = toon(0xff9f8a, { rough: 0.5 });
+      const under = toon(0xffe0d0, { rough: 0.6 });
+      const body = new THREE.Group();
+      inner.add(body);
+      const core = mesh(sphereGeo(0.42, 20, 12), skin, 0, 0, 0);
+      core.scale.set(0.85, 0.28, 1.1);
+      const belly = mesh(sphereGeo(0.38, 16, 10), under, 0, -0.04, 0);
+      belly.scale.set(0.8, 0.2, 1);
+      body.add(core, belly);
+      const wings: THREE.Group[] = [];
+      for (const s of [-1, 1]) {
+        const w = new THREE.Group();
+        w.position.set(s * 0.25, 0, 0);
+        const fin = mesh(sharedGeo('rayFin', () => {
+          const sh = new THREE.Shape();
+          sh.moveTo(0, 0.4);
+          sh.bezierCurveTo(0.5, 0.35, 0.85, 0.05, 0.95, -0.1);
+          sh.bezierCurveTo(0.6, -0.2, 0.25, -0.45, 0, -0.45);
+          return new THREE.ShapeGeometry(sh, 12).rotateX(-Math.PI / 2);
+        }), skin);
+        (fin.material as THREE.Material).side = THREE.DoubleSide;
+        fin.scale.x = s;
+        w.add(fin);
+        for (let i = 0; i < 3; i++) {
+          const dot = mesh(sphereGeo(0.035, 6, 4), toon(0xffe47a, { emissive: 0x804010 }), s * (0.25 + i * 0.18), 0.02, 0.1 - i * 0.1);
+          dot.scale.y = 0.3;
+          w.add(dot);
+        }
+        wings.push(w);
+        body.add(w);
+      }
+      eyes(body, 0.1, 0.35, 0.16, 0.075);
+      smile(body, 0.0, 0.47, 0.05);
+      const tail = new THREE.Group();
+      tail.position.set(0, 0, -0.45);
+      tail.add(mesh(sharedGeo('rayTail', () => new THREE.CylinderGeometry(0.012, 0.04, 0.9, 5).rotateX(Math.PI / 2).translate(0, 0, -0.45)), skin));
+      tail.add(mesh(sharedGeo('rayTip', () => new THREE.ConeGeometry(0.06, 0.12, 4).rotateX(-Math.PI / 2)), toon(0xffe47a, { emissive: 0x804010 }), 0, 0, -0.92));
+      body.add(tail);
+      hover = 1.8;
+      animate = (t) => {
+        const wave = Math.sin(t * 3);
+        wings[0].rotation.z = -wave * 0.35;
+        wings[1].rotation.z = wave * 0.35;
+        tail.rotation.y = Math.sin(t * 2.2) * 0.4;
+        inner.position.y = Math.sin(t * 1.1) * 0.3;
+        inner.rotation.x = Math.sin(t * 3 - 1) * 0.08;
+      };
+      radius = 0.7;
+      break;
+    }
+    case 'embertulip': {
+      // A tulip from the warm basin: glowing ember petals that slowly open and close, broad leaves.
+      const leafM = toon(0x4a8a6a, { rough: 0.6 });
+      inner.add(mesh(tube('etStem', new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.08, 0.6, 0), new THREE.Vector3(0, 1.15, 0.04), 0.045), leafM));
+      for (const s of [-1, 1]) {
+        const leaf = mesh(sharedGeo('etLeaf', () => new THREE.SphereGeometry(0.2, 12, 8).translate(0, 0.2, 0)), leafM, s * 0.06, 0.05, 0);
+        leaf.scale.set(0.5, 1.6, 0.2);
+        leaf.rotation.set(0, s > 0 ? 0.3 : -0.3 + Math.PI, s * 0.35);
+        inner.add(leaf);
+      }
+      const head = new THREE.Group();
+      head.position.set(0, 1.15, 0.04);
+      const petals: THREE.Group[] = [];
+      const pm = [toon(0xff7a5a, { emissive: 0x802010, rough: 0.4 }), toon(0xffb347, { emissive: 0x804010, rough: 0.4 })];
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const pg = new THREE.Group();
+        pg.rotation.y = a;
+        const p = mesh(sharedGeo('etPetal', () => new THREE.SphereGeometry(0.16, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.75, 1.9, 0.35).rotateX(-0.05)), pm[i % 2], 0, 0, 0.08);
+        pg.add(p);
+        petals.push(pg);
+        head.add(pg);
+      }
+      head.add(mesh(sphereGeo(0.07, 10, 8), toon(0xffe47a, { emissive: 0xffa020 }), 0, 0.1, 0));
+      inner.add(head);
+      animate = (t) => {
+        const open = 0.15 + (Math.sin(t * 0.7) * 0.5 + 0.5) * 0.35;
+        for (const p of petals) p.rotation.x = open;
+      };
+      break;
+    }
+    case 'stilty': {
+      // A pink wading bird on very long legs, with a curving neck, a long beak and a fan of tail plumes.
+      const feather = toon(0xff9fb8, { rough: 0.7 });
+      const featherD = toon(0xff6f96, { rough: 0.7 });
+      const legM = toon(0xffb070, { rough: 0.5 });
+      const body = new THREE.Group();
+      body.position.y = 1.35;
+      inner.add(body);
+      const torso = mesh(sphereGeo(0.34, 18, 12), feather);
+      torso.scale.set(0.9, 0.85, 1.3);
+      body.add(torso);
+      for (let i = 0; i < 5; i++) {
+        const pl = mesh(sharedGeo('stiltPlume', () => new THREE.CapsuleGeometry(0.05, 0.3, 4, 8).translate(0, 0.15, 0)), i % 2 ? featherD : feather, (i - 2) * 0.07, 0.02, -0.38);
+        pl.rotation.set(-1.0, 0, (i - 2) * 0.25);
+        body.add(pl);
+      }
+      for (const s of [-1, 1]) {
+        const wing = mesh(sphereGeo(0.22, 12, 8), featherD, s * 0.28, 0.04, -0.05);
+        wing.scale.set(0.3, 0.6, 1.1);
+        body.add(wing);
+      }
+      const neck = new THREE.Group();
+      neck.position.set(0, 0.15, 0.3);
+      neck.add(mesh(tube('stiltNeck', new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.5, -0.1), new THREE.Vector3(0, 0.65, 0.18), 0.07), feather));
+      const head = new THREE.Group();
+      head.position.set(0, 0.68, 0.2);
+      head.add(mesh(sphereGeo(0.14), feather));
+      head.add(mesh(sharedGeo('stiltBeak', () => new THREE.ConeGeometry(0.04, 0.42, 6).rotateX(Math.PI / 2).translate(0, 0, 0.3)), toon(0x2b2340), 0, -0.03, 0.02));
+      eyes(head, 0.04, 0.08, 0.08, 0.05);
+      neck.add(head);
+      body.add(neck);
+      const legs: THREE.Group[] = [];
+      for (const s of [-1, 1]) {
+        const hip = new THREE.Group();
+        hip.position.set(s * 0.1, 1.2, 0);
+        hip.add(mesh(hang('stiltThigh', 0.025, 0.022, 0.6, 5), legM));
+        const knee = new THREE.Group();
+        knee.position.y = -0.6;
+        knee.add(mesh(sphereGeo(0.04, 6, 4), legM));
+        knee.add(mesh(hang('stiltShin', 0.022, 0.02, 0.58, 5), legM));
+        const foot = mesh(sphereGeo(0.08, 8, 6), legM, 0, -0.6, 0.05);
+        foot.scale.set(1, 0.25, 1.6);
+        knee.add(foot);
+        hip.add(knee);
+        legs.push(hip);
+        inner.add(hip);
+      }
+      animate = (t, m) => {
+        legs.forEach((l, i) => {
+          const ph = t * 5 + i * Math.PI;
+          l.rotation.x = Math.sin(ph) * 0.4 * m;
+          (l.children[1] as THREE.Group).rotation.x = Math.max(0, -Math.cos(ph)) * 0.6 * m;
+        });
+        // when it stands still it bobs its head to look into the sand
+        neck.rotation.x = (1 - m) * Math.max(0, Math.sin(t * 0.8)) * 0.9;
+        body.position.y = 1.35 + Math.sin(t * 10) * 0.02 * m;
+      };
+      radius = 0.5;
+      break;
+    }
+    case 'prismbeetle': {
+      // A beetle with a mirror-glass shell that splits into rainbow colours, and six quick legs.
+      const shellM = toon(0x9fe8ff, { rough: 0.05, metal: 0.6, emissive: 0x203050 });
+      const shellB = toon(0xd8b8ff, { rough: 0.05, metal: 0.6, emissive: 0x302050 });
+      const dark = toon(0x2b2340, { rough: 0.4 });
+      const body = new THREE.Group();
+      body.position.y = 0.32;
+      inner.add(body);
+      body.add(mesh(sphereGeo(0.3, 14, 10), dark, 0, -0.04, 0));
+      for (const s of [-1, 1]) {
+        const half = mesh(sharedGeo('beetleShell', () => faceted(new THREE.SphereGeometry(0.32, 8, 6, 0, Math.PI, 0, Math.PI / 2))), s > 0 ? shellM : shellB, s * 0.01, 0, -0.05);
+        half.rotation.y = s > 0 ? Math.PI : 0;
+        half.rotation.z = 0;
+        half.scale.set(1, 0.9, 1.35);
+        body.add(half);
+      }
+      const head = new THREE.Group();
+      head.position.set(0, -0.02, 0.4);
+      head.add(mesh(sphereGeo(0.16), dark));
+      eyes(head, 0.05, 0.12, 0.08, 0.06);
+      for (const s of [-1, 1]) {
+        const ant = mesh(tube(`beetleAnt${s}`, new THREE.Vector3(s * 0.05, 0.1, 0.08), new THREE.Vector3(s * 0.12, 0.3, 0.15), new THREE.Vector3(s * 0.22, 0.3, 0.3), 0.012), dark);
+        head.add(ant, mesh(sharedGeo('beetleGem', () => faceted(new THREE.OctahedronGeometry(0.035))), shellM, s * 0.22, 0.3, 0.3));
+      }
+      body.add(head);
+      const legs: THREE.Group[] = [];
+      for (let i = 0; i < 6; i++) {
+        const s = i % 2 ? 1 : -1;
+        const row = Math.floor(i / 2);
+        const hip = new THREE.Group();
+        hip.position.set(s * 0.22, 0.25, 0.18 - row * 0.2);
+        hip.rotation.z = s * 1.0;
+        hip.add(mesh(hang('beetleLeg', 0.025, 0.02, 0.3, 5), dark));
+        legs.push(hip);
+        inner.add(hip);
+      }
+      animate = (t, m) => {
+        legs.forEach((l, i) => (l.rotation.x = Math.sin(t * 16 + (i % 3) * 2.1 + (i % 2) * Math.PI) * 0.5 * m));
+        body.position.y = 0.32 + Math.abs(Math.sin(t * 16)) * 0.02 * m;
+        head.rotation.y = Math.sin(t * 1.5) * 0.3 * (1 - m);
+      };
+      radius = 0.5;
+      break;
+    }
+    case 'glassbloom': {
+      // A flower of glass: clear violet petals round a glowing heart on a twisted crystal stem.
+      const stemM = toon(0xc9e8ff, { transparent: true, opacity: 0.8, rough: 0.05 });
+      const petalM = toon(0xd8b8ff, { transparent: true, opacity: 0.6, emissive: 0x30205a, rough: 0.02 });
+      inner.add(mesh(sharedGeo('gbStem', () => faceted(new THREE.CylinderGeometry(0.04, 0.07, 1.2, 5, 4).translate(0, 0.6, 0))), stemM));
+      for (let i = 0; i < 3; i++) {
+        const shard = mesh(sharedGeo('gbShard', () => faceted(new THREE.OctahedronGeometry(0.15).scale(0.6, 1.8, 0.6))), stemM, Math.cos(i * 2.1) * 0.22, 0.18, Math.sin(i * 2.1) * 0.22);
+        shard.rotation.set(Math.sin(i * 2.1) * 0.4, 0, -Math.cos(i * 2.1) * 0.4);
+        inner.add(shard);
+      }
+      const head = new THREE.Group();
+      head.position.y = 1.22;
+      for (let ring = 0; ring < 2; ring++) {
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2 + ring * 0.45;
+          const p = mesh(sharedGeo('gbPetal', () => faceted(new THREE.OctahedronGeometry(0.2).scale(0.8, 0.2, 1.8).translate(0, 0, 0.3))), petalM, 0, ring * 0.05, 0);
+          p.rotation.set(0.35 - ring * 0.4, a, 0);
+          head.add(p);
+        }
+      }
+      const heart = mesh(sharedGeo('gbHeart', () => faceted(new THREE.IcosahedronGeometry(0.15, 0))), toon(0xfff3a8, { emissive: 0xffd060 }), 0, 0.05, 0);
+      head.add(heart);
+      inner.add(head);
+      animate = (t) => {
+        head.rotation.y = t * 0.3;
+        heart.scale.setScalar(1 + Math.sin(t * 2.5) * 0.12);
+      };
+      break;
+    }
   }
   bake(group, id);
   group.traverse((o) => {

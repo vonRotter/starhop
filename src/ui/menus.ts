@@ -51,7 +51,9 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
       html += `<h3>${t(p.id)}</h3>`;
       for (const sp of SPECIES.filter((x) => x.planet === p.id)) {
         const known = s.finds.includes(sp.id);
-        html += `<div class="find${known ? '' : ' unknown'}" data-sp="${sp.id}">${img(sp.id) || `<div class="blob" style="background:${css(sp.color)}"></div>`}${known ? t(sp.id) : t('unknown')}<small>${sp.kind === 'creature' ? '🐾' : '🌱'}</small></div>`;
+        // where it lives: only told once you have found it
+        const lands = known ? ` ${t('foundIn', { x: sp.biomes.map((b) => t(`biome_${b}`)).join(', ') })}` : '';
+        html += `<div class="find${known ? '' : ' unknown'}" data-sp="${sp.id}">${img(sp.id) || `<div class="blob" style="background:${css(sp.color)}"></div>`}${known ? t(sp.id) : t('unknown')}<small>${sp.kind === 'creature' ? '🐾' : '🌱'}${lands}</small></div>`;
       }
     }
     html += `</div><h3>${t('places')}</h3><div class="places">`;

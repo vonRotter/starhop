@@ -48,6 +48,8 @@ export interface GameState {
   /** Places found (walked up to) and places whose echo stone was heard. */
   places: string[];
   echoes: string[];
+  /** Lands (biomes) walked into: each says its name the first time only. */
+  lands: string[];
 }
 
 export function newState(): GameState {
@@ -78,6 +80,7 @@ export function newState(): GameState {
     raceBest: null,
     places: [],
     echoes: [],
+    lands: [],
   };
 }
 

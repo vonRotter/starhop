@@ -17,6 +17,7 @@ import { Race, RING_R } from './race';
 import { AIR_FLIGHT, SPACE_FLIGHT, Ship, type FlightParams } from './ship';
 import { Space } from './space';
 import { Globe } from './globe';
+import { BIOMES } from './biomes';
 import { CEILING, Surface, type ResourceNode, type Scannable } from './surface';
 import {
   NPC_HOME,
@@ -121,6 +122,8 @@ export class Game {
   private readonly frameQ = new THREE.Quaternion();
   private readonly frameUp = new THREE.Vector3(0, 1, 0);
   private readonly frameInv = new THREE.Quaternion();
+  /** Inside Bloom's moss cave. */
+  inCave = false;
   private npcReady: Record<NpcId, boolean> = { pip: false, bolt: false };
   private logTab: LogTab = 'quests';
   private titleAngle = 0;
@@ -241,7 +244,7 @@ export class Game {
   private draw(scene: THREE.Scene): void {
     if (this.quality === 'low') liteSwap(scene, true);
     scene.environment = this.quality === 'high' ? ((scene.userData.env as THREE.Texture | undefined) ?? null) : null;
-    if (this.surface && scene === this.surface.scene) this.surface.hemi.intensity = this.surface.def.ambient * (scene.environment ? 1 : 1.3);
+    if (this.surface && scene === this.surface.scene) this.surface.hemi.intensity = this.surface.def.ambient * (scene.environment ? 1 : 1.3) * (1 - 0.45 * this.surface.dusk);
     if (this.quality === 'high') this.post.draw(scene, this.camera);
     else this.renderer.render(scene, this.camera);
   }
@@ -1478,6 +1481,7 @@ export class Game {
 
     this.interact(dt, f.useHeld, f.scanHeld);
     this.checkPlaces();
+    this.checkLand();
     this.updateAirMeter(dt);
 
     // Pip and Bolt turn to watch you, and wave when you come close
@@ -1758,6 +1762,21 @@ export class Game {
       say(msg);
       this.save();
     }
+  }
+
+  /** Walking into a land (biome) for the first time ever says its name. */
+  private checkLand(): void {
+    const surf = this.surface!;
+    const land = this.inCave ? 'cave' : surf.biomeUnder(this.player.pos);
+    const key = `${surf.def.id}.${land}`;
+    if (this.state.lands.includes(key)) return;
+    this.state.lands.push(key);
+    // the home land round the pad needs no announcement
+    if (land === BIOMES[surf.def.id][0]) return;
+    const msg = t('newLand', { x: t(`biome_${land}`) });
+    this.hud.toast(`🧭 ${msg}`, 3);
+    say(msg);
+    sfx.discover();
   }
 
   /** An echo stone tells a little of the planet's story and gives its cache, once. */
@@ -2098,6 +2117,8 @@ export class Game {
         ready: questReady(this.state),
         bolt: { ...this.state.npc.bolt, ready: questReady(this.state, 'bolt') },
         py: this.surface ? this.surface.alt(this.player.pos) : this.player.pos.y,
+        biome: this.surface ? (this.inCave ? 'cave' : this.surface.biomeUnder(this.mode === 'foot' ? this.player.pos : this.ship.pos)) : null,
+        lands: [...this.state.lands],
         air: Math.round(this.air * 100) / 100,
         storm: this.surface?.storm ? { phase: this.surface.storm.phase, amount: Math.round(this.surface.storm.amount * 100) / 100, sheltered: this.surface.sheltered(this.player.pos), fogFar: Math.round((this.surface.scene.fog as THREE.Fog).far) } : null,
         upgrades: [...this.state.upgrades],
@@ -2205,6 +2226,18 @@ export class Game {
         this.player.vx = this.player.vz = this.player.vy = 0;
         this.carryFrame(p);
         return true;
+      },
+      /** Every creature and plant here: its kind, the land it stands in, and whether it may live there. */
+      wildlife: () =>
+        this.surface?.creatures.map((c) => {
+          const b = this.surface!.biome(c.dir);
+          return { species: c.species, kind: c.kind, biome: b, ok: c.biomes.includes(b) };
+        }) ?? [],
+      /** Turns the view (and the astronaut's heading) by da radians; sets the camera pitch. */
+      look: (da: number, pitch = 0.3) => {
+        this.footYaw += da;
+        this.footPitch = pitch;
+        this.snapFootCamera(7, 3);
       },
       speciesHere: () => this.surface?.speciesHere().filter((x) => SPECIES.find((y) => y.id === x)?.kind === 'creature') ?? [],
       visit: (id: PlanetId) => {

@@ -7,7 +7,8 @@ import { Globe, type MapFrame } from './globe';
 import { GROUND_TIME, grassTufts, groundMaterial } from './ground';
 import { Bean, makeCrate, makeCreature, makeDome, makeGear, makeMast, makeProbe, makeResource, makeSensor, makeShipModel, makeTent, makeWorkbench, type CreatureModel } from './models';
 import type { NpcId } from './state';
-import { SPECIES, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
+import { SPECIES, speciesById, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
+import { BIOMES, biomeAt, biomeBlend, type BiomeId } from './biomes';
 import { animateStone, buildPlaces, hushStone, placeShape, placesOn, type PlaceCtx, type PlaceDef, type PlaceRt } from './places';
 
 // One planet: a small round world (a cube-sphere heightmap, see globe.ts) with toon shading,
@@ -46,6 +47,8 @@ export interface Creature extends Scannable {
   fwd: THREE.Vector3;
   /** It stays this close to home (metres along the ground). */
   roam: number;
+  /** The lands it may wander in (it never leaves them). */
+  biomes: readonly BiomeId[];
   wait: number;
   speed: number;
   shy: boolean;
@@ -111,12 +114,41 @@ const CRATERS: [number, number, number][] = [
   [100, 70, 20],
 ];
 
+/** Ground colour of a land (blended over the home colours), how strongly, and a patch colour. */
+const LAND_LOOK: Record<BiomeId, [number, number, number?]> = {
+  plains: [0xb3a5e3, 0],
+  craters: [0x8a80b0, 0.4],
+  glowwood: [0x4a3f8a, 0.7, 0x3fb8c0],
+  meadow: [0x7ad65a, 0],
+  forest: [0x3f9a45, 0.55],
+  marsh: [0x4f9a80, 0.6, 0x8a9a4a],
+  snowfield: [0xffffff, 0],
+  ridges: [0xb8dcff, 0.35],
+  basin: [0xb898b0, 0.55, 0x8a7090],
+  dunes: [0xf5c27e, 0],
+  mesas: [0xe0905a, 0.4],
+  glass: [0xc8a8e8, 0.6, 0x9fe0ff],
+  cave: [0x4a6a3a, 0],
+};
+
+const DUSK_TOP = new THREE.Color(0x2a2060);
+const DUSK_HORIZON = new THREE.Color(0x8a60b0);
+
+/** Bloom's marsh lake, round the far pole: its radius and water level. */
+const MARSH_LAKE = { r: 24, level: -1.0 };
+
+/** Walking speeds (m/s) that differ from the usual 2.2. */
+const SPEED: Partial<Record<SpeciesId, number>> = { shellby: 0.8, scuttle: 3.2, skyjelly: 1.2, mossback: 0.9, rollo: 3.0, moonmoth: 1.5, steamray: 1.6, stilty: 1.8, prismbeetle: 2.8, dripling: 1.2, lilyhop: 2.0 };
+/** Creatures that hop away when you come close. */
+const SHY: SpeciesId[] = ['bouncer', 'scuttle', 'flutter', 'rollo', 'lilyhop', 'prismbeetle'];
+
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _d = new THREE.Vector3();
 const _d2 = new THREE.Vector3();
+const _w = new THREE.Vector3();
 
 const skyVert = /* glsl */ `
   varying vec3 vDir;
@@ -220,6 +252,8 @@ export class Surface {
   private readonly sky: THREE.Mesh;
   private readonly clouds: { o: THREE.Group; axis: THREE.Vector3; speed: number }[] = [];
   private readonly blinkers: THREE.Mesh[] = [];
+  /** Little steaming vents in Frost's basin (world points at their mouths). */
+  private readonly fumaroles: THREE.Vector3[] = [];
   private terrain: THREE.Mesh | null = null;
   /** The map frame things are being laid out in (the pad's, or a place's while it is built). */
   private fr: MapFrame;
@@ -443,6 +477,16 @@ export class Surface {
     return this.ground(pl.centre, p);
   }
 
+  /** Which land (biome) is under direction d. */
+  biome(d: THREE.Vector3): BiomeId {
+    return biomeAt(this.def.id, d);
+  }
+
+  /** Which land is under world point p. */
+  biomeUnder(p: THREE.Vector3): BiomeId {
+    return biomeAt(this.def.id, this.globe.up(p, _d));
+  }
+
   /** Grass tufts over Bloom's meadows, clear of the pad, props and ponds. */
   private buildGrass(rng: SeededRandom): void {
     const spots: { p: THREE.Vector3; q: THREE.Quaternion; s: number; r: number }[] = [];
@@ -457,6 +501,8 @@ export class Surface {
       const h = this.globe.heightAt(d);
       if (this.colliders.some((c) => this.globe.arc(c.d, d) < c.r + 0.3 && c.top - h > 0.3)) continue;
       if (wet.some((p) => this.ground(p.centre, this.w(x, 0, z, _p)) < p.def.dig!.r)) continue;
+      // grass in the meadow and the forest; the marsh has its reeds
+      if (this.biome(d) === 'marsh') continue;
       spots.push({ p: this.w(x, h - 0.02, z), q: this.globe.quatOf(this.fr, x, z), s: rng.range(0.7, 1.5), r: rng.next() });
     }
     this.grass = grassTufts(spots, [0x6cc24a, 0x7ad65a, 0x58b947, 0x93dc62, 0xa4e36a]);
@@ -497,6 +543,15 @@ export class Surface {
         if (dd < 1.6) h += dd < 1 ? -(1 - dd * dd) * c.r * 0.25 : Math.sin((dd - 1) * Math.PI / 0.6) * c.r * 0.06;
       }
     }
+    if (def.id === 'bloom') {
+      // the marsh lake: a shallow bowl right opposite the pad
+      const sa = (Math.PI - Math.acos(clamp(d.y, -1, 1))) * R;
+      if (sa < MARSH_LAKE.r + 10) {
+        const q = Math.min(1, sa / MARSH_LAKE.r);
+        const bowl = -0.3 - 2.4 * (1 - q * q);
+        h = lerp(h, bowl, smooth(MARSH_LAKE.r + 10, MARSH_LAKE.r - 2, sa));
+      }
+    }
     // a flat landing ground around the pad: truly flat (a plane) under the pad itself
     const s = Math.acos(clamp(d.y, -1, 1)) * R;
     const plane = R * (1 / Math.cos(Math.min(s, 10) / R) - 1);
@@ -518,6 +573,8 @@ export class Surface {
     const c = new THREE.Color();
     const R = this.globe.r;
     const C = this.globe.c;
+    const lands = BIOMES[this.def.id];
+    const tint = new THREE.Color();
     for (let i = 0; i < p.count; i++) {
       _p.fromBufferAttribute(p, i);
       const up = _d.subVectors(_p, C);
@@ -536,6 +593,18 @@ export class Surface {
       } else {
         const patch = this.noise2.noise(x * 0.06, y * 0.06, z * 0.06);
         if (patch > 0.45 && slope < 0.2) c.lerp(cAcc, this.def.id === 'frost' ? 0.4 : 0.55);
+      }
+      // the belt and the far side have their own ground colours, blending over their edges
+      const bb = biomeBlend(this.def.id, up);
+      if (bb.inner > 0) {
+        const [bc, bk] = LAND_LOOK[lands[1]];
+        c.lerp(tint.setHex(bc), bb.inner * (1 - bb.outer) * bk);
+      }
+      if (bb.outer > 0) {
+        const [fc, fk, ac] = LAND_LOOK[lands[2]];
+        c.lerp(tint.setHex(fc), bb.outer * fk);
+        // and a second colour in patches
+        if (ac !== undefined) c.lerp(tint.setHex(ac), bb.outer * smooth(0.25, 0.6, this.noise2.noise(x * 0.09 + 7, y * 0.09, z * 0.09)) * 0.6);
       }
       if (slope > 0.28) c.lerp(cRock, smooth(0.28, 0.5, slope) * 0.8);
       colors.set([c.r, c.g, c.b], i * 3);
@@ -617,6 +686,26 @@ export class Surface {
     return { x, z, y: this.height(x, z) };
   }
 
+  /**
+   * A free map spot (pad frame) anywhere on the planet inside one of the given lands, evenly by
+   * area, at least minR from the pad.
+   */
+  private spotIn(rng: SeededRandom, biomes: readonly BiomeId[], clear = 3, minR = 24): { x: number; z: number; y: number } {
+    const R = this.globe.r;
+    const c0 = Math.cos(minR / R);
+    let best = { x: 0, z: 0 };
+    for (let tries = 0; tries < 400; tries++) {
+      const a = rng.next() * Math.PI * 2;
+      const s = Math.acos(rng.range(-0.995, c0)) * R;
+      const x = Math.cos(a) * s;
+      const z = Math.sin(a) * s;
+      if (!biomes.includes(this.biome(this.dirOf(x, z, _d)))) continue;
+      best = { x, z };
+      if (!this.blocked(x, z, clear)) break;
+    }
+    return { x: best.x, z: best.z, y: this.height(best.x, best.z) };
+  }
+
   private rock(rng: SeededRandom, color: number, scale: number): void {
     const p = this.spot(rng, 24, 145, 2);
     const g = mesh(sharedGeo(`rock${rng.int(0, 2)}`, () => faceted(new THREE.DodecahedronGeometry(1, 0))), toon(color));
@@ -628,8 +717,12 @@ export class Surface {
   }
 
   private addCreature(rng: SeededRandom, species: SpeciesId, n: number, near?: { x: number; z: number }, roam = 18): void {
+    const biomes = speciesById(species).biomes;
     for (let i = 0; i < n; i++) {
-      const p = near ? { x: near.x + rng.range(-20, 20), z: near.z + rng.range(-20, 20) } : this.spot(rng, 30, 135, 2);
+      // shared out evenly over its lands (not by area, so the small home land gets its share)
+      const land = [biomes[i % biomes.length]];
+      let p = near ? { x: near.x + rng.range(-20, 20), z: near.z + rng.range(-20, 20) } : this.spotIn(rng, land, 2, 30);
+      if (!biomes.includes(this.biome(this.dirOf(p.x, p.z, _d)))) p = this.spotIn(rng, biomes, 2, 30);
       const model = makeCreature(species);
       const d = this.dirOf(p.x, p.z);
       const fwd = new THREE.Vector3(Math.sin(rng.next() * 6.28), 0, Math.cos(rng.next() * 6.28)).applyQuaternion(this.globe.quatOf(this.fr, p.x, p.z));
@@ -646,9 +739,10 @@ export class Surface {
         dir: d.clone(),
         fwd,
         roam,
+        biomes,
         wait: rng.range(0, 3),
-        speed: species === 'shellby' ? 0.8 : species === 'scuttle' ? 3.2 : species === 'skyjelly' ? 1.2 : 2.2,
-        shy: species === 'bouncer' || species === 'scuttle' || species === 'flutter',
+        speed: SPEED[species] ?? 2.2,
+        shy: SHY.includes(species),
         moving: 0,
         phase: rng.range(0, 10),
       };
@@ -669,8 +763,9 @@ export class Surface {
   }
 
   private addPlant(rng: SeededRandom, species: SpeciesId, n: number): void {
+    const biomes = speciesById(species).biomes;
     for (let i = 0; i < n; i++) {
-      const p = this.spot(rng, 26, 140, 3);
+      const p = this.spotIn(rng, [biomes[i % biomes.length]], 3, 26);
       const model = makeCreature(species);
       model.group.rotation.y = rng.next() * 6.28;
       this.add(model.group, p.x, p.z);
@@ -688,6 +783,7 @@ export class Surface {
         dir: d,
         fwd: d,
         roam: 0,
+        biomes,
         wait: 1e9,
         speed: 0,
         shy: false,
@@ -825,6 +921,31 @@ export class Surface {
     this.addPlant(rng, 'glowcap', 6);
     this.resourcesAround(rng, 'crystal', 5, 1, 30);
     this.addCreature(rng, 'rockpup', 4, { x: 30, z: 26 });
+    this.addCreature(rng, 'rollo', 4, undefined, 20);
+    // the Glowwood on the far side: tall stalks of stone with glowing crystals on top
+    for (let i = 0; i < 22; i++) {
+      const p = this.spotIn(rng, ['glowwood'], 3, 60);
+      const h = rng.range(4, 8.5);
+      const g = new THREE.Group();
+      const stalk = mesh(sharedGeo('glowStalk', () => faceted(new THREE.CylinderGeometry(0.25, 0.6, 1, 6).translate(0, 0.5, 0))), toon(0x5a4a9a, { rough: 0.6 }));
+      stalk.scale.y = h;
+      stalk.castShadow = true;
+      g.add(stalk);
+      const tipC = rng.pick([0x7ef0e0, 0x9ff0ff, 0xc9a8ff]);
+      const tipM = toon(tipC, { emissive: darken(tipC, 0.45), rough: 0.15 });
+      g.add(mesh(sharedGeo('glowTop', () => faceted(new THREE.OctahedronGeometry(0.7).scale(1, 1.8, 1))), tipM, 0, h + 0.6, 0));
+      for (let k = 0; k < 3; k++) {
+        const a = k * 2.1 + rng.next();
+        const c = mesh(sharedGeo('glowSide', () => faceted(new THREE.OctahedronGeometry(0.3).scale(1, 2, 1))), tipM, Math.cos(a) * 0.4, h * (0.45 + k * 0.15), Math.sin(a) * 0.4);
+        c.rotation.set(Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7);
+        g.add(c);
+      }
+      g.rotation.y = rng.next() * 6;
+      this.add(g, p.x, p.z, p.y - 0.2);
+      this.solid(p.x, p.z, 0.6, p.y + h + 1.5, p.y - 1);
+    }
+    this.addPlant(rng, 'crystalfern', 5);
+    this.addCreature(rng, 'moonmoth', 4, undefined, 22);
   }
 
   private buildBloom(rng: SeededRandom): void {
@@ -863,32 +984,63 @@ export class Surface {
     const bp = bolt.group.position.clone();
     this.solid(cx, cz, 0.6, cy + 1.6, cy - 1);
     this.npcs.push({ id: 'bolt', bean: bolt, pos: bp });
-    for (let i = 0; i < 46; i++) {
-      const p = this.spot(rng, 30, 145, 4);
+    // a few trees in the meadow, many in the forest belt
+    for (let i = 0; i < 64; i++) {
+      const forest = i >= 10;
+      const p = this.spotIn(rng, [forest ? 'forest' : 'meadow'], 4, 30);
       const tree = new THREE.Group();
-      const h = rng.range(3, 6);
+      const h = rng.range(3, 6) * (forest ? 1.25 : 1);
       const trunk = mesh(sharedGeo('trunk', () => new THREE.CylinderGeometry(0.35, 0.55, 1, 8).translate(0, 0.5, 0)), toon(COLORS.trunk));
       trunk.scale.y = h;
-      tree.add(trunk);
-      const leafCol = rng.pick([COLORS.leaf, COLORS.leafLight, 0x3fae5a, COLORS.candyPink]);
-      for (let j = 0; j < 3; j++) {
-        const leaf = mesh(sphereGeo(1, 14, 10), toon(leafCol), rng.range(-0.8, 0.8), h + j * 0.8, rng.range(-0.8, 0.8));
-        leaf.scale.setScalar(rng.range(1.6, 2.4) - j * 0.3);
-        leaf.castShadow = true;
-        tree.add(leaf);
-      }
       trunk.castShadow = true;
+      tree.add(trunk);
+      if (forest && i % 3 === 0) {
+        // a tall pointed tree: stacked cones
+        const col = rng.pick([0x2f8a4a, 0x3fae5a, 0x2a7a50]);
+        for (let j = 0; j < 3; j++) {
+          const cone = mesh(sharedGeo('pineCone', () => new THREE.ConeGeometry(1, 1.6, 9).translate(0, 0.8, 0)), toon(col), 0, h - 1 + j * 1.3, 0);
+          cone.scale.setScalar(2.1 - j * 0.55);
+          cone.castShadow = true;
+          tree.add(cone);
+        }
+      } else {
+        const leafCol = forest ? rng.pick([COLORS.leaf, 0x3fae5a, 0x2f9a50]) : rng.pick([COLORS.leaf, COLORS.leafLight, 0x3fae5a, COLORS.candyPink]);
+        for (let j = 0; j < 3; j++) {
+          const leaf = mesh(sphereGeo(1, 14, 10), toon(leafCol), rng.range(-0.8, 0.8), h + j * 0.8, rng.range(-0.8, 0.8));
+          leaf.scale.setScalar(rng.range(1.6, 2.4) - j * 0.3);
+          leaf.castShadow = true;
+          tree.add(leaf);
+        }
+      }
       this.add(tree, p.x, p.z, p.y - 0.2);
       this.solid(p.x, p.z, 0.7, p.y + h + 2.5, p.y - 1);
     }
-    // little flowers (decor)
+    // toadstool rings on the forest floor
+    for (let i = 0; i < 8; i++) {
+      const p = this.spotIn(rng, ['forest'], 3, 30);
+      const n = rng.int(5, 8);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const x = p.x + Math.cos(a) * 1.6;
+        const z = p.z + Math.sin(a) * 1.6;
+        const t = new THREE.Group();
+        t.add(mesh(sharedGeo('tsStalk', () => new THREE.CylinderGeometry(0.08, 0.1, 0.4, 6).translate(0, 0.2, 0)), toon(COLORS.cream)));
+        const cap = mesh(sphereGeo(0.24, 12, 8), toon(k % 2 ? COLORS.coral : COLORS.tangerine), 0, 0.42, 0);
+        cap.scale.y = 0.55;
+        t.add(cap);
+        t.scale.setScalar(rng.range(0.7, 1.3));
+        this.add(t, x, z);
+      }
+    }
+    // little flowers (decor) in the meadow
     for (let i = 0; i < 90; i++) {
-      const p = this.spot(rng, 18, 145, 0.5);
+      const p = this.spotIn(rng, ['meadow'], 0.5, 18);
       const f = new THREE.Group();
       f.add(mesh(sharedGeo('fstem', () => new THREE.CylinderGeometry(0.03, 0.03, 0.5, 4).translate(0, 0.25, 0)), toon(COLORS.leaf)));
       f.add(mesh(sphereGeo(0.14, 8, 6), toon(rng.pick([COLORS.candyPink, COLORS.candyYellow, COLORS.white, COLORS.candyLilac])), 0, 0.55, 0));
       this.add(f, p.x, p.z);
     }
+    this.buildMarsh(rng);
     for (let i = 0; i < 14; i++) this.rock(rng, COLORS.rock, rng.range(0.6, 2.2));
     this.addPlant(rng, 'sunpuff', 7);
     this.resourcesAround(rng, 'fruit', 9, 1, 28);
@@ -896,12 +1048,56 @@ export class Surface {
     this.addCreature(rng, 'bouncer', 6);
     this.addCreature(rng, 'shellby', 5);
     this.addCreature(rng, 'flutter', 5);
+    this.addCreature(rng, 'mossback', 4, undefined, 16);
+  }
+
+  /** Bloom's far side: a reedy marsh round a still lake, right opposite the pad. */
+  private buildMarsh(rng: SeededRandom): void {
+    const R = this.globe.r;
+    // lay it out round the far pole
+    this.fr = this.globe.frameAt(this.globe.pad, Math.PI * R, 0);
+    const cx = Math.PI * R;
+    const water = mesh(new THREE.RingGeometry(0.01, MARSH_LAKE.r - 1.5, 40, 6).rotateX(-Math.PI / 2), toon(0x4fb8d8, { transparent: true, opacity: 0.8, emissive: 0x0a3040 }), cx, MARSH_LAKE.level, 0);
+    water.userData.conform = true;
+    water.receiveShadow = true;
+    this.put(water);
+    // lily pads on the water
+    for (let i = 0; i < 12; i++) {
+      const a = rng.next() * Math.PI * 2;
+      const r = rng.range(3, MARSH_LAKE.r - 5);
+      const pad = mesh(sharedGeo('marshPad', () => new THREE.CylinderGeometry(1, 1, 0.05, 16, 1, false, 0.3, Math.PI * 2 - 0.6)), toon(0x3fae5a), cx + Math.cos(a) * r, MARSH_LAKE.level + 0.04, Math.sin(a) * r);
+      pad.scale.setScalar(rng.range(0.6, 1.2));
+      pad.rotation.y = rng.next() * 6;
+      this.put(pad);
+      if (i % 3 === 0) this.put(mesh(sphereGeo(0.18, 10, 8), toon(COLORS.candyPink), pad.position.x, MARSH_LAKE.level + 0.2, pad.position.z));
+    }
+    this.fr = this.globe.pad;
+    // reed clumps round the shore and across the marsh
+    for (let i = 0; i < 40; i++) {
+      const p = this.spotIn(rng, ['marsh'], 1, 30);
+      const d = this.dirOf(p.x, p.z, _d);
+      const toLake = this.globe.arc(d, _d2.set(0, -1, 0));
+      if (toLake < MARSH_LAKE.r - 1) continue;
+      const clump = new THREE.Group();
+      for (let k = 0; k < 6; k++) {
+        const h = rng.range(1, 2.2);
+        const reed = mesh(sharedGeo('marshReed', () => new THREE.CylinderGeometry(0.03, 0.05, 1, 5).translate(0, 0.5, 0)), toon(k % 2 ? 0x6aa86a : 0x8ab85a), rng.range(-0.4, 0.4), 0, rng.range(-0.4, 0.4));
+        reed.scale.y = h;
+        reed.rotation.set(rng.range(-0.15, 0.15), 0, rng.range(-0.15, 0.15));
+        clump.add(reed);
+        if (k % 2 === 0) clump.add(mesh(sharedGeo('marshTop', () => new THREE.CapsuleGeometry(0.07, 0.25, 3, 6)), toon(0x8a5a3a), reed.position.x, h + 0.1, reed.position.z));
+      }
+      this.add(clump, p.x, p.z);
+    }
+    this.addPlant(rng, 'bubblereed', 6);
+    this.addCreature(rng, 'lilyhop', 5, undefined, 14);
   }
 
   private buildFrost(rng: SeededRandom, sensors: number[]): void {
     // ice pillars: hexagonal columns with flat tops you can stand on; most carry ice on top
     for (let i = 0; i < 14; i++) {
-      const p = this.spot(rng, 32, 135, 6);
+      // most stand in the ice ridges; a few near the pad so the first ice is not far
+      const p = i < 3 ? this.spotIn(rng, ['snowfield'], 6, 32) : this.spotIn(rng, ['ridges'], 6, 32);
       const r = rng.range(2.2, 3.4);
       const h = rng.range(6, 11);
       const col = mesh(sharedGeo(`pillar${i % 3}`, () => faceted(new THREE.CylinderGeometry(1, 1.15, 1, 6).translate(0, 0.5, 0))), toon([0xbfe9ff, 0x9ff0e0, 0xd9c8ff, 0xffc8ec][i % 4]));
@@ -916,7 +1112,7 @@ export class Surface {
       if (i < 8) this.addResource('ice', p.x, p.z, top + 0.3, 1);
     }
     for (let i = 0; i < 40; i++) {
-      const p = this.spot(rng, 24, 145, 1.5);
+      const p = this.spotIn(rng, [i < 28 ? 'ridges' : 'snowfield'], 1.5, 24);
       const sp = mesh(sharedGeo('spike', () => faceted(new THREE.ConeGeometry(0.6, 1, 5).translate(0, 0.5, 0))), toon(rng.pick([0xd6f6ff, 0xa8f0e0, 0xe0ccff, 0xffc8ec, 0xfff0a8])));
       const h = rng.range(1.5, 4.5);
       sp.scale.set(rng.range(0.8, 1.4), h, rng.range(0.8, 1.4));
@@ -927,8 +1123,9 @@ export class Surface {
     }
     for (let i = 0; i < 10; i++) this.rock(rng, 0xc8d4ee, rng.range(0.6, 2));
     // geysers
+    // geysers: one by the pad, two more on this side, and four in the steam basin far round
     for (let i = 0; i < 7; i++) {
-      const p = i === 0 ? { x: 26, z: -14, y: this.height(26, -14) } : this.spot(rng, 28, 125, 4);
+      const p = i === 0 ? { x: 26, z: -14, y: this.height(26, -14) } : this.spotIn(rng, i < 3 ? ['snowfield', 'ridges'] : ['basin'], 4, 28);
       const vent = mesh(sharedGeo('vent', () => new THREE.TorusGeometry(1.3, 0.45, 8, 16)), toon(0x9ab8d8), p.x, p.y + 0.15, p.z);
       vent.rotation.x = Math.PI / 2;
       const hole = mesh(sharedGeo('hole', () => new THREE.CircleGeometry(1.1, 16)), toon(0x2b4a6a), p.x, p.y + 0.12, p.z);
@@ -944,7 +1141,7 @@ export class Surface {
       const r = i === 0 ? 6 : rng.range(4.5, 8);
       let p = { x: -22, z: 18, y: 0 };
       for (let k = 0; i > 0 && k < 10; k++) {
-        p = this.spot(rng, 26, 130, r + 3);
+        p = this.spotIn(rng, ['snowfield'], r + 3, 26);
         if (!this.geysers.some((g) => this.globe.arc(g.d, this.dirOf(p.x, p.z)) < r + 4)) break;
       }
       // several rings of vertices so the disc bends with the ground
@@ -960,7 +1157,7 @@ export class Surface {
     }
     // candy-coloured crystal clusters
     for (let i = 0; i < 18; i++) {
-      const p = this.spot(rng, 24, 145, 1.5);
+      const p = this.spotIn(rng, ['snowfield', 'ridges'], 1.5, 24);
       const col = rng.pick([0xff9fd0, 0x9ff0c8, 0xc9a8ff, 0xffe47a]);
       for (let k = 0; k < 3; k++) {
         const c = mesh(sharedGeo('frostGem', () => faceted(new THREE.OctahedronGeometry(0.4, 0).scale(1, 2.4, 1))), toon(col, { emissive: darken(col, 0.25), rough: 0.2 }), p.x + rng.range(-0.6, 0.6), p.y + 0.5, p.z + rng.range(-0.6, 0.6));
@@ -973,13 +1170,33 @@ export class Surface {
     this.addPlant(rng, 'frostbell', 6);
     this.addCreature(rng, 'waddle', 6);
     this.addCreature(rng, 'snowpuff', 5);
+    this.addCreature(rng, 'fluffowl', 4, undefined, 16);
+    // the steam basin: warm pink rocks and little steaming vents
+    for (let i = 0; i < 14; i++) {
+      const p = this.spotIn(rng, ['basin'], 2, 40);
+      const sc = rng.range(0.6, 1.8);
+      const g = mesh(sharedGeo(`rock${i % 3}`, () => faceted(new THREE.DodecahedronGeometry(1, 0))), toon(rng.pick([0xd8a8b8, 0xc898a8, 0xe8c0c8])));
+      g.scale.set(sc * rng.range(0.9, 1.4), sc * rng.range(0.5, 0.8), sc);
+      g.rotation.set(rng.next(), rng.next() * 6, rng.next());
+      g.castShadow = true;
+      this.add(g, p.x, p.z, p.y + sc * 0.2);
+      if (sc > 1.2) this.solid(p.x, p.z, sc * 0.9, p.y + sc * 0.7, p.y - 1);
+    }
+    for (let i = 0; i < 10; i++) {
+      const p = this.spotIn(rng, ['basin'], 2, 40);
+      const vent = mesh(sharedGeo('fumarole', () => faceted(new THREE.CylinderGeometry(0.35, 0.7, 0.6, 7).translate(0, 0.3, 0))), toon(0x9a7a8a));
+      this.add(vent, p.x, p.z, p.y - 0.1);
+      this.fumaroles.push(this.w(p.x, p.y + 0.6, p.z));
+    }
+    this.addPlant(rng, 'embertulip', 6);
+    this.addCreature(rng, 'steamray', 4, undefined, 20);
   }
 
   private buildDune(rng: SeededRandom, probe: boolean, gears: number[] | null): void {
     this.storm = { phase: 'calm', t: 30, amount: 0, wind: new THREE.Vector3(1, 0, 0.35).normalize(), windW: new THREE.Vector3() };
     // mesas
     for (let i = 0; i < 7; i++) {
-      const p = this.spot(rng, 40, 135, 10);
+      const p = this.spotIn(rng, [i < 2 ? 'dunes' : 'mesas'], 10, 40);
       const r = rng.range(5, 9);
       const h = rng.range(6, 13);
       const m = new THREE.Group();
@@ -999,6 +1216,24 @@ export class Surface {
     this.resourcesAround(rng, 'crystal', 10, 2, 28);
     this.addCreature(rng, 'scuttle', 6);
     this.addCreature(rng, 'skyjelly', 4);
+    this.addCreature(rng, 'stilty', 4, undefined, 20);
+    // the glass desert far round: shards of coloured glass standing in the sand
+    for (let i = 0; i < 30; i++) {
+      const p = this.spotIn(rng, ['glass'], 2, 60);
+      const col = rng.pick([0xd8b8ff, 0x9fe8ff, 0xffb8e0, 0xc8f0ff]);
+      const m = toon(col, { transparent: true, opacity: 0.7, emissive: darken(col, 0.2), rough: 0.05 });
+      const n = rng.int(2, 4);
+      for (let k = 0; k < n; k++) {
+        const h = rng.range(0.8, 2.6);
+        const shard = mesh(sharedGeo('glassShard', () => faceted(new THREE.BoxGeometry(1, 1, 0.12).translate(0, 0.5, 0))), m, p.x + rng.range(-0.8, 0.8), p.y - 0.2, p.z + rng.range(-0.8, 0.8));
+        shard.scale.set(rng.range(0.4, 0.9), h, 1);
+        shard.rotation.set(rng.range(-0.3, 0.3), rng.next() * 6, rng.range(-0.3, 0.3));
+        this.put(shard);
+      }
+      this.solid(p.x, p.z, 0.8, p.y + 1.4, p.y - 1);
+    }
+    this.addPlant(rng, 'glassbloom', 6);
+    this.addCreature(rng, 'prismbeetle', 5, undefined, 18);
     if (gears) {
       GEAR_SPOTS.forEach(([gx, gz], idx) => {
         if (gears.includes(idx)) return;
@@ -1115,6 +1350,21 @@ export class Surface {
     }
   }
 
+  /** Pebble's Glowwood lies in a long dusk: the light dims and the sky turns violet as you walk in. */
+  private updateDusk(up: THREE.Vector3): void {
+    const k = biomeBlend(this.def.id, up).outer;
+    if (Math.abs(k - this.dusk) < 0.002) return;
+    this.dusk = k;
+    this.sun.intensity = lerp(2.2, 0.8, k);
+    const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
+    (u.uTop.value as THREE.Color).copy(this.skyTop).lerp(DUSK_TOP, k);
+    (u.uHorizon.value as THREE.Color).copy(this.skyHorizon).lerp(DUSK_HORIZON, k);
+    (this.scene.fog as THREE.Fog).color.copy(u.uHorizon.value as THREE.Color);
+  }
+
+  /** 0 in daylight, 1 deep in Pebble's Glowwood. */
+  dusk = 0;
+
   /** Shows which places are already found (no light column) and heard (quiet stone). */
   markPlaces(seen: string[], heard: string[]): void {
     for (const p of this.places) {
@@ -1179,6 +1429,7 @@ export class Surface {
     GROUND_TIME.value = time;
     this.motes?.update(dt, focus, frame);
     (this.sky.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
+    if (this.def.id === 'pebble') this.updateDusk(up);
     if (this.storm) this.storm.windW.copy(this.storm.wind).applyQuaternion(frame);
     if (this.storm && dt > 0) this.updateStorm(dt, focus, frame);
     if (this.wreckSmoke && Math.random() < dt * 5) {
@@ -1197,6 +1448,9 @@ export class Surface {
       c.o.quaternion.premultiply(_q2);
     }
     for (const b of this.blinkers) b.visible = Math.sin(time * 4 + b.position.x) > -0.3;
+    for (const f of this.fumaroles) {
+      if (Math.random() < dt * 2.5 && f.distanceToSquared(focus) < 90 * 90) this.fx.emit(f, this._t2.set((Math.random() - 0.5) * 0.6, 2.2, (Math.random() - 0.5) * 0.6), 0xffffff, 1.3, 1.6, { grow: 2.2, drag: 0.4 });
+    }
     if (this.probe && !this.probe.taken) this.probe.light.visible = Math.sin(time * 6) > 0;
     this.updateCreatures(dt, time, player);
     // geysers
@@ -1265,17 +1519,27 @@ export class Surface {
         c.wait -= dt;
         c.moving = Math.max(0, c.moving - dt * 4);
         if (c.wait <= 0) {
-          // somewhere new near home
-          const a = Math.random() * Math.PI * 2;
-          g.towards(c.home, _d.set(Math.cos(a), Math.sin(a), Math.cos(a * 1.7 + 1)), t);
-          g.step(c.home, t, 4 + Math.random() * Math.max(2, c.roam - 4), c.target);
+          // somewhere new near home, inside its own land
+          for (let k = 0; k < 6; k++) {
+            const a = Math.random() * Math.PI * 2;
+            g.towards(c.home, _d.set(Math.cos(a), Math.sin(a), Math.cos(a * 1.7 + 1)), t);
+            g.step(c.home, t, 4 + Math.random() * Math.max(2, c.roam - 4), c.target);
+            if (c.biomes.includes(this.biome(c.target))) break;
+            c.target.copy(c.home);
+          }
         }
       } else {
         const d = g.arc(c.dir, c.target);
         if (d < 0.4) c.wait = 1 + Math.random() * 3;
         else {
           g.towards(c.dir, c.target, t);
-          g.step(c.dir, t, Math.min(d, speed * dt), c.dir);
+          g.step(c.dir, t, Math.min(d, speed * dt), _w);
+          // it never walks out of its own land
+          if (c.biomes.includes(this.biome(_w))) c.dir.copy(_w);
+          else {
+            c.target.copy(c.dir);
+            c.wait = 0.5 + Math.random();
+          }
           // turn smoothly towards where it walks
           c.fwd.lerp(t, Math.min(1, dt * 6));
           c.moving = Math.min(1, c.moving + dt * 4);
@@ -1284,8 +1548,11 @@ export class Surface {
       g.towards(c.dir, c.fwd, c.fwd);
       this.poseCreature(c);
       if (c.model.hover < 3) {
+        _w.copy(c.dir);
         this.collideP(c.obj.position, c.model.radius, 1);
         g.up(c.obj.position, c.dir);
+        // pushed out of its land by a rock: stay put instead
+        if (!c.biomes.includes(this.biome(c.dir))) c.dir.copy(_w);
         this.poseCreature(c);
       }
       c.model.animate(time + c.phase, c.moving);

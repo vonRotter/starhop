@@ -42,10 +42,11 @@ export const PLACES: PlaceDef[] = [
   { id: 'tunnel', planet: 'frost', x: -64, z: 98, r: 12, icon: '💠', cache: ['crystal', 1], flat: 11 },
   { id: 'needle', planet: 'frost', x: 114, z: -36, r: 11, icon: '✨', cache: ['ice', 2], high: true, flat: 5 },
   // Dune: the probe at (92, -78); Bolt's gears at (-85, 55), (35, 112) and (-95, -72).
+  // The glass field lies far round, in the glass desert on the other side of the planet.
   { id: 'sandship', planet: 'dune', x: -18, z: -118, r: 14, icon: '⛵', cache: ['crystal', 2], flat: 12 },
   { id: 'oasis', planet: 'dune', x: 104, z: 40, r: 12, icon: '🌴', cache: ['fruit', 2], dig: { r: 13, depth: 2 } },
   { id: 'sunstones', planet: 'dune', x: -116, z: 6, r: 12, icon: '🗿', cache: ['crystal', 1], flat: 11 },
-  { id: 'glassfield', planet: 'dune', x: 54, z: -34, r: 12, icon: '🔮', cache: ['crystal', 3] },
+  { id: 'glassfield', planet: 'dune', x: 212, z: -133, r: 12, icon: '🔮', cache: ['crystal', 3] },
   { id: 'nursery', planet: 'dune', x: -58, z: 104, r: 12, icon: '🪼', cache: ['fruit', 1], dig: { r: 10, depth: 1.8 } },
 ];
 

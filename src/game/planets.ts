@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BiomeId } from './biomes';
 
 export type PlanetId = 'pebble' | 'bloom' | 'frost' | 'dune';
 export type ResourceId = 'crystal' | 'ice' | 'fruit';
@@ -14,29 +15,59 @@ export type SpeciesId =
   | 'glowcap'
   | 'sunpuff'
   | 'frostbell'
-  | 'spinecactus';
+  | 'spinecactus'
+  | 'rollo'
+  | 'moonmoth'
+  | 'crystalfern'
+  | 'mossback'
+  | 'lilyhop'
+  | 'bubblereed'
+  | 'dripling'
+  | 'fluffowl'
+  | 'steamray'
+  | 'embertulip'
+  | 'stilty'
+  | 'prismbeetle'
+  | 'glassbloom';
 
 export interface SpeciesDef {
   id: SpeciesId;
   kind: 'creature' | 'plant';
   planet: PlanetId;
   color: number;
+  /** The lands it lives in: it is only ever found there. */
+  biomes: BiomeId[];
 }
 
 export const SPECIES: SpeciesDef[] = [
-  { id: 'rockpup', kind: 'creature', planet: 'pebble', color: 0xb9a8e6 },
-  { id: 'glowcap', kind: 'plant', planet: 'pebble', color: 0x7ef0e0 },
-  { id: 'bouncer', kind: 'creature', planet: 'bloom', color: 0xff8fc8 },
-  { id: 'shellby', kind: 'creature', planet: 'bloom', color: 0xffd23f },
-  { id: 'flutter', kind: 'creature', planet: 'bloom', color: 0x9b5de5 },
-  { id: 'sunpuff', kind: 'plant', planet: 'bloom', color: 0xffc93c },
-  { id: 'waddle', kind: 'creature', planet: 'frost', color: 0x3a4a8a },
-  { id: 'snowpuff', kind: 'creature', planet: 'frost', color: 0xffffff },
-  { id: 'frostbell', kind: 'plant', planet: 'frost', color: 0x8fd8ff },
-  { id: 'scuttle', kind: 'creature', planet: 'dune', color: 0xff6b3d },
-  { id: 'skyjelly', kind: 'creature', planet: 'dune', color: 0xc9a8ff },
-  { id: 'spinecactus', kind: 'plant', planet: 'dune', color: 0x3ddc97 },
+  { id: 'rockpup', kind: 'creature', planet: 'pebble', color: 0xb9a8e6, biomes: ['plains', 'craters'] },
+  { id: 'rollo', kind: 'creature', planet: 'pebble', color: 0x9a8bd0, biomes: ['craters'] },
+  { id: 'moonmoth', kind: 'creature', planet: 'pebble', color: 0xe8f4ff, biomes: ['glowwood'] },
+  { id: 'glowcap', kind: 'plant', planet: 'pebble', color: 0x7ef0e0, biomes: ['plains', 'craters', 'glowwood'] },
+  { id: 'crystalfern', kind: 'plant', planet: 'pebble', color: 0x9ff0ff, biomes: ['glowwood'] },
+  { id: 'bouncer', kind: 'creature', planet: 'bloom', color: 0xff8fc8, biomes: ['meadow', 'forest'] },
+  { id: 'shellby', kind: 'creature', planet: 'bloom', color: 0xffd23f, biomes: ['meadow', 'marsh'] },
+  { id: 'flutter', kind: 'creature', planet: 'bloom', color: 0x9b5de5, biomes: ['meadow', 'forest'] },
+  { id: 'mossback', kind: 'creature', planet: 'bloom', color: 0x6a9a3a, biomes: ['forest'] },
+  { id: 'lilyhop', kind: 'creature', planet: 'bloom', color: 0x58c87a, biomes: ['marsh'] },
+  { id: 'dripling', kind: 'creature', planet: 'bloom', color: 0x7fd8ff, biomes: ['cave'] },
+  { id: 'sunpuff', kind: 'plant', planet: 'bloom', color: 0xffc93c, biomes: ['meadow'] },
+  { id: 'bubblereed', kind: 'plant', planet: 'bloom', color: 0x8fe8d0, biomes: ['marsh'] },
+  { id: 'waddle', kind: 'creature', planet: 'frost', color: 0x3a4a8a, biomes: ['snowfield', 'ridges'] },
+  { id: 'snowpuff', kind: 'creature', planet: 'frost', color: 0xffffff, biomes: ['snowfield'] },
+  { id: 'fluffowl', kind: 'creature', planet: 'frost', color: 0xf4efff, biomes: ['ridges'] },
+  { id: 'steamray', kind: 'creature', planet: 'frost', color: 0xff9f8a, biomes: ['basin'] },
+  { id: 'frostbell', kind: 'plant', planet: 'frost', color: 0x8fd8ff, biomes: ['snowfield', 'ridges'] },
+  { id: 'embertulip', kind: 'plant', planet: 'frost', color: 0xff7a5a, biomes: ['basin'] },
+  { id: 'scuttle', kind: 'creature', planet: 'dune', color: 0xff6b3d, biomes: ['dunes', 'mesas'] },
+  { id: 'skyjelly', kind: 'creature', planet: 'dune', color: 0xc9a8ff, biomes: ['dunes', 'mesas', 'glass'] },
+  { id: 'stilty', kind: 'creature', planet: 'dune', color: 0xff9fb8, biomes: ['mesas'] },
+  { id: 'prismbeetle', kind: 'creature', planet: 'dune', color: 0x9fe8ff, biomes: ['glass'] },
+  { id: 'spinecactus', kind: 'plant', planet: 'dune', color: 0x3ddc97, biomes: ['dunes', 'mesas'] },
+  { id: 'glassbloom', kind: 'plant', planet: 'dune', color: 0xd8b8ff, biomes: ['glass'] },
 ];
+
+export const speciesById = (id: SpeciesId): SpeciesDef => SPECIES.find((s) => s.id === id)!;
 
 export interface PlanetDef {
   id: PlanetId;
