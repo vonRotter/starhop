@@ -79,6 +79,9 @@ const stormVert = /* glsl */ `
   }
 `;
 
+const _down = new THREE.Vector3(0, -1, 0);
+const _away = new THREE.Vector3();
+
 export interface PlanetBody {
   def: PlanetDef;
   group: THREE.Group;
@@ -93,6 +96,9 @@ export class Space {
   private readonly storm: THREE.Mesh;
   private readonly stormMat: THREE.ShaderMaterial;
   readonly sunLight: THREE.PointLight;
+  /** A comet on a long loop round the sun; its tail always points away from the sun. */
+  readonly comet = new THREE.Group();
+  private readonly cometTail = new THREE.Group();
 
   constructor() {
     const s = this.scene;
@@ -154,6 +160,42 @@ export class Space {
     this.storm = new THREE.Mesh(new THREE.SphereGeometry(STORM_RADIUS, 48, 32), this.stormMat);
     this.storm.position.copy(planetById('dune').pos);
     s.add(this.storm);
+    this.buildComet();
+  }
+
+  private buildComet(): void {
+    const head = new THREE.Mesh(new THREE.SphereGeometry(14, 16, 12), new THREE.MeshBasicMaterial({ color: 0xeaffff }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x9ff6ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    glow.scale.setScalar(170);
+    this.comet.add(head, glow);
+    // two tails, fading out along their length (additive: black is see-through)
+    for (const [r, len, col] of [
+      [60, 900, 0x7fdcff],
+      [26, 1300, 0xffffff],
+    ] as [number, number, number][]) {
+      const geo = new THREE.ConeGeometry(r, len, 18, 8, true).translate(0, -len / 2, 0);
+      const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+      const cols = new Float32Array(pos.count * 3);
+      const c = new THREE.Color(col);
+      for (let i = 0; i < pos.count; i++) {
+        const k = Math.pow(1 + pos.getY(i) / len, 1.6) * 0.55;
+        cols.set([c.r * k, c.g * k, c.b * k], i * 3);
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      const tail = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      this.cometTail.add(tail);
+    }
+    this.comet.add(this.cometTail);
+    this.scene.add(this.comet);
+  }
+
+  /** Where the comet is at this time: a long, tilted loop that swings in close to the sun. */
+  cometAt(time: number, out = new THREE.Vector3()): THREE.Vector3 {
+    const th = time * 0.025 + 3.5;
+    const x = 3800 + Math.cos(th) * 5200;
+    const z = Math.sin(th) * 2600;
+    const a = 2.3;
+    return out.set(x * Math.cos(a) - z * Math.sin(a), Math.sin(th + 0.8) * 700, x * Math.sin(a) + z * Math.cos(a));
   }
 
   private makePlanet(def: PlanetDef): PlanetBody {
@@ -218,5 +260,8 @@ export class Space {
     this.stars.position.copy(camera.position);
     this.stormMat.uniforms.uTime.value = time;
     for (const p of this.planets) p.surface.rotation.y += dt * 0.01;
+    this.cometAt(time, this.comet.position);
+    // the tail (built along -y) points away from the sun
+    this.cometTail.quaternion.setFromUnitVectors(_down, _away.copy(this.comet.position).normalize());
   }
 }

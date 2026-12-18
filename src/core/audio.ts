@@ -110,6 +110,28 @@ export const sfx = {
     noise(0.25, 0.12, 3000, 800);
   },
   wind: () => noise(2.5, 0.18, 400, 900),
+  /** Knuckles on thick ice: two dull knocks. */
+  knock: () => {
+    tone(150, 0.12, 'triangle', 0.35, -40);
+    tone(140, 0.12, 'triangle', 0.35, -40, 0.2);
+  },
+  /** The sleeping giant: a long, low, rumbling snore. */
+  snore: () => {
+    noise(1.8, 0.3, 260, 90);
+    tone(62, 1.6, 'sawtooth', 0.07, 24);
+  },
+  /** The sun disc spinning up: a bright rising run. */
+  sunDisc: () => {
+    [523, 659, 784, 988, 1175].forEach((f, i) => tone(f, 0.5, 'sine', 0.16, 0, i * 0.12));
+  },
+  /** An old engine trying to start. */
+  sputter: () => {
+    for (let i = 0; i < 5; i++) tone(90 + i * 12, 0.08, 'square', 0.1, 20, i * 0.11);
+  },
+  pop: () => {
+    noise(0.35, 0.3, 2200, 300);
+    tone(180, 0.25, 'triangle', 0.25, 260);
+  },
 };
 
 let noiseBuf: AudioBuffer | null = null;

@@ -10,7 +10,7 @@ import type { NpcId } from './state';
 import { SPECIES, speciesById, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
 import { BIOMES, biomeAt, biomeBlend, type BiomeId } from './biomes';
 import { CAVE_AT, Cave } from './cave';
-import { animateStone, buildPlaces, hushStone, placeShape, placesOn, type PlaceCtx, type PlaceDef, type PlaceRt } from './places';
+import { animateStone, buildPlaces, hushStone, placeShape, placesOn, type PlaceCtx, type PlaceDef, type PlaceRt, type PlaceUseDef } from './places';
 
 // One planet: a small round world (a cube-sphere heightmap, see globe.ts) with toon shading,
 // props, wandering creatures, scannable plants, resource nodes, and on Pebble the outpost with
@@ -195,8 +195,23 @@ const smooth = (a: number, b: number, x: number): number => {
 };
 
 
+/** A usable thing in a place: where you stand (world, on the ground), how near, and its parts. */
+export interface PlaceUse {
+  kind: PlaceUseDef['kind'];
+  place: string;
+  pos: THREE.Vector3;
+  r: number;
+  parts: Record<string, THREE.Object3D>;
+  /** Seconds left of what it is doing (0: idle). */
+  t: number;
+  /** Times used since landing. */
+  count: number;
+  /** How far through what it is doing (each kind counts its own steps). */
+  stage: number;
+}
+
 /** A thing placed with map coordinates, remembered so it can still bob, sway or spin. */
-interface Placed {
+export interface Placed {
   qup: THREE.Quaternion;
   e0: THREE.Euler;
   p0: THREE.Vector3;
@@ -227,7 +242,9 @@ export class Surface {
   readonly waters: { d: THREE.Vector3; r: number; level: number }[] = [];
   readonly bouncePads: { d: THREE.Vector3; top: number; r: number }[] = [];
   private readonly chimes: { d: THREE.Vector3; note: number; cool: number; head: THREE.Object3D }[] = [];
-  private readonly movers: PlaceCtx['movers'] = [];
+  readonly movers: PlaceCtx['movers'] = [];
+  /** Things in places you can use (telescope, the giant's ice, the sun disc, the old lander). */
+  readonly uses: PlaceUse[] = [];
   private readonly puffs: PlaceCtx['puffs'] = [];
   /** Random props stay out of these circles (the places). */
   private readonly keepOut: { d: THREE.Vector3; r: number }[] = [];
@@ -273,6 +290,7 @@ export class Surface {
     bouncePads: [] as { x: number; z: number; top: number; r: number }[],
     chimes: [] as { x: number; z: number; note: number; cool: number; head: THREE.Object3D }[],
     puffs: [] as PlaceCtx['puffs'],
+    uses: [] as PlaceUseDef[],
   };
 
   constructor(
@@ -470,6 +488,7 @@ export class Surface {
       chimes: P.chimes,
       movers: this.movers,
       puffs: P.puffs,
+      uses: P.uses,
       begin: (def) => {
         this.fr = this.globe.frameAt(this.globe.pad, def.x, def.z);
       },
@@ -481,6 +500,7 @@ export class Surface {
         for (const b of P.bouncePads.splice(0)) this.bouncePads.push({ d: this.dirOf(b.x, b.z), top: b.top, r: b.r });
         for (const c of P.chimes.splice(0)) this.chimes.push({ d: this.dirOf(c.x, c.z), note: c.note, cool: 0, head: c.head });
         for (const f of P.puffs.splice(0)) this.puffs.push({ ...f, p: this.w(f.p.x, f.p.y, f.p.z) });
+        for (const u of P.uses.splice(0)) this.uses.push({ kind: u.kind, place: u.place, pos: this.w(u.x, this.height(u.x, u.z), u.z), r: u.r, parts: u.parts, t: 0, count: 0, stage: 0 });
         const stonePos = this.w(sp.x, sp.y, sp.z);
         const centre = this.w(this.fr.cx, this.height(this.fr.cx, this.fr.cz), this.fr.cz);
         this.fr = this.globe.pad;

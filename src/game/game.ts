@@ -18,7 +18,7 @@ import { AIR_FLIGHT, SPACE_FLIGHT, Ship, type FlightParams } from './ship';
 import { Space } from './space';
 import { Globe } from './globe';
 import { BIOMES } from './biomes';
-import { CEILING, Surface, type ResourceNode, type Scannable } from './surface';
+import { CEILING, Surface, type PlaceUse, type Placed, type ResourceNode, type Scannable } from './surface';
 import {
   NPC_HOME,
   PAINT_COLORS,
@@ -60,6 +60,11 @@ const _fq = new THREE.Quaternion();
 const _fu = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** What the Stargazer Dome's telescope can be turned to (Frost hides behind the sun from Pebble). */
+const SIGHTS = ['dune', 'bloom', 'comet'] as const;
+const USE_PROMPT: Record<PlaceUse['kind'], [string, string]> = { scope: ['pScope', '🔭'], knock: ['pKnock', '✊'], sundisc: ['pSunDisc', '☀️'], lander: ['pLander', '🔘'] };
+type Sight = (typeof SIGHTS)[number];
 
 /** Ship centre height above the ground when standing on its legs. */
 const LAND_H = 1.75;
@@ -173,6 +178,9 @@ export class Game {
   substeps = 1;
   /** Simulated seconds (all substeps), for tests that wait by game time. */
   private simTime = 0;
+  /** Looking through the Stargazer Dome's telescope: which sight, and where the view points and how far it zooms. */
+  private scope: { i: number; dir: THREE.Vector3; fov: number; stick: number } | null = null;
+  private readonly scopeCam = new THREE.PerspectiveCamera(40, 1, 1, 40000);
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -257,12 +265,12 @@ export class Game {
    * Renders with sky reflections, bloom, and the vignette on high graphics; without them on
    * medium; and on low also with cheap materials (new objects are switched as they appear).
    */
-  private draw(scene: THREE.Scene): void {
+  private draw(scene: THREE.Scene, cam: THREE.PerspectiveCamera = this.camera): void {
     if (this.quality === 'low') liteSwap(scene, true);
     scene.environment = this.quality === 'high' ? ((scene.userData.env as THREE.Texture | undefined) ?? null) : null;
     if (this.surface && scene === this.surface.scene) this.surface.hemi.intensity = this.surface.def.ambient * (scene.environment ? 1 : 1.3) * (1 - this.surface.dim);
-    if (this.quality === 'high') this.post.draw(scene, this.camera);
-    else this.renderer.render(scene, this.camera);
+    if (this.quality === 'high') this.post.draw(scene, cam);
+    else this.renderer.render(scene, cam);
   }
 
   /** The sky's reflection for an area, made once. */
@@ -636,6 +644,7 @@ export class Game {
   }
 
   private leaveSurface(): void {
+    this.closeScope(true);
     if (this.surface) {
       this.surface.dispose();
       this.surface = null;
@@ -825,7 +834,10 @@ export class Game {
       this.menuInput();
       if (i.pressed('pause') && was === 'pause' && this.overlay === 'pause') this.closeOverlay();
     } else {
-      if (i.pressed('pause')) {
+      if (this.scope && i.pressed('back')) {
+        // Esc / B steps back from the telescope (not the pause menu)
+        this.closeScope();
+      } else if (i.pressed('pause')) {
         this.showOverlay('pause');
       } else if (i.pressed('log') || (this.mode === 'foot' && i.pressed('target'))) {
         this.openLog();
@@ -868,10 +880,18 @@ export class Game {
         sfx.bounce();
       }
       if (res.chime >= 0 && this.mode === 'foot') sfx.chime(res.chime);
+      // the things in places finish what they are doing, even if you take off meanwhile
+      if (!this.overlay) this.updateUses(dt);
     } else this.space.update(dt, this.time, this.camera);
     const area: MusicArea = this.race.running ? 'race' : this.surface ? this.surface.def.id : 'space';
     setMusic(area);
-    if (render) this.draw(scene);
+    if (this.scope) {
+      // through the telescope: the star system as seen from Pebble (without the race rings round it)
+      this.space.update(this.overlay ? 0 : dt, this.time, this.scopeCam);
+      this.race.group.visible = false;
+      if (render) this.draw(this.space.scene, this.scopeCam);
+      this.race.group.visible = true;
+    } else if (render) this.draw(scene);
   }
 
   private titleCamera(dt: number): void {
@@ -1451,6 +1471,7 @@ export class Game {
   // ================================================================== on foot
 
   private updateFoot(dt: number): void {
+    if (this.scope) return this.updateScope(dt);
     const surf = this.surface!;
     const p = this.player;
     const s = this.state;
@@ -1792,6 +1813,9 @@ export class Game {
     const gear = surf.gears.find((g) => !g.taken && near(g.group.position, 2.8));
     // the echo stone of a place: in reach, or (when it sits up high) right below it
     const echo = surf.places.find((pl) => near(pl.stonePos, 2.8) || (pl.def.high && !s.echoes.includes(pl.def.id) && surf.ground(pl.stonePos, p.pos) < 4 && pa < surf.alt(pl.stonePos) - 2));
+    // a thing to use in a place (telescope, the giant's ice, the sun disc, the old lander); the nearer of it and an echo stone wins
+    const thing = surf.uses.find((u) => near(u.pos, u.r));
+    const useThing = !!thing && (!echo || surf.ground(thing.pos, p.pos) < surf.ground(echo.stonePos, p.pos));
     if (geyser < 0) this.sensorProgress = 0;
     if (npc) {
       prompt = `${use}${t('pTalk')}`;
@@ -1834,6 +1858,9 @@ export class Game {
         this.hud.scanRing(this.camera, null);
         return this.board();
       }
+    } else if (thing && useThing) {
+      prompt = `${use}${t(USE_PROMPT[thing.kind][0])} ${USE_PROMPT[thing.kind][1]}`;
+      if (pressed) this.useThing(thing);
     } else if (echo) {
       if (echo.def.high && !s.jetpack && pa < surf.alt(echo.stonePos) - 2) prompt = `🚀 ${t('needJet')}`;
       else if (near(echo.stonePos, 2.8)) {
@@ -2009,6 +2036,232 @@ export class Game {
       }, 5000);
     }
     this.save();
+  }
+
+  // ------------------------------------------------------------------ things to use in places
+
+  /** Using a thing in a place: each does something of its own. */
+  private useThing(u: PlaceUse): void {
+    const surf = this.surface!;
+    switch (u.kind) {
+      case 'scope':
+        return this.openScope();
+      case 'knock':
+        // one knock at a time: wait for the snore to finish
+        if (u.t > 0) return;
+        u.count++;
+        u.t = 3;
+        u.stage = 0;
+        sfx.knock();
+        return;
+      case 'sundisc': {
+        u.count++;
+        u.t = 45;
+        u.stage = 0;
+        sfx.sunDisc();
+        const glass = surf.places.find((pl) => pl.def.id === 'glassfield');
+        const msg = t(glass && this.state.places.includes('glassfield') ? 'sunDiscDone' : 'sunDiscHint');
+        this.hud.toast(`☀️ ${msg}`, 5);
+        say(msg);
+        return;
+      }
+      case 'lander': {
+        if (u.t > 0) return;
+        u.count++;
+        u.t = 2.4;
+        u.stage = 0;
+        sfx.sputter();
+        const msg = t('landerHop');
+        this.hud.toast(msg, 3.5);
+        say(msg);
+        return;
+      }
+    }
+  }
+
+  /** What the things in places are doing: the giant's snore, the sun disc's beam, the lander's hop. */
+  private updateUses(dt: number): void {
+    const surf = this.surface!;
+    for (const u of surf.uses) {
+      if (u.t <= 0) continue;
+      u.t = Math.max(0, u.t - dt);
+      if (u.kind === 'knock') {
+        const since = 3 - u.t;
+        const body = u.parts.body;
+        // half a second after the knock: a huge snore, its body swelling, snow shaken off the block
+        if (u.stage === 0 && since > 0.5) {
+          u.stage = 1;
+          sfx.snore();
+          const eyeOpens = u.count % 3 === 0;
+          const msg = t(eyeOpens ? 'giantEye' : 'giantSnore');
+          this.hud.toast(eyeOpens ? `👁️ ${msg}` : `💤 ${msg}`, 3);
+          say(msg);
+          const pl = surf.places.find((x) => x.def.id === u.place);
+          if (pl) {
+            for (let k = 0; k < 40; k++) surf.fx.emit(surf.lift(pl.centre, 7.6, _v), _v2.copy(surf.up(pl.centre, _v3)).multiplyScalar(rand(1, 4)).add(_w.set(rand(-4, 4), rand(-1, 1), rand(-4, 4))), 0xffffff, 1.1, 1.6, { g: 3 });
+          }
+          u.parts.lid.getWorldPosition(_v);
+          for (let k = 0; k < 14; k++) surf.fx.emit(_v, _v2.set(rand(-1.5, 1.5), rand(0.5, 2.5), rand(-1.5, 1.5)), 0xeaf6ff, 1.4, 1.4, { grow: 2.4, drag: 0.6 });
+        }
+        const k = since > 0.5 ? Math.sin(Math.PI * clamp((since - 0.5) / 2.5, 0, 1)) : 0;
+        body.scale.set(3.4 * (1 + 0.08 * k), 2.5 * (1 + 0.12 * k), 2.8 * (1 + 0.08 * k));
+        const open = u.count % 3 === 0 && since > 1 && since < 2.4;
+        u.parts.eye.visible = open;
+        u.parts.lid.visible = !open;
+      } else if (u.kind === 'sundisc') {
+        const since = 45 - u.t;
+        const mover = surf.movers.find((m) => m.o === u.parts.disc);
+        // the disc spins up, slows again, and its light shines out over the sand
+        if (mover) mover.amp = 0.3 + 8 * Math.max(0, 1 - since / 2.5);
+        if (u.stage === 0 && since > 1.2) {
+          u.stage = 1;
+          this.sunBeam(u, true);
+          sfx.discover();
+        }
+        if (u.t <= 0) this.sunBeam(u, false);
+        const beam = u.parts.beam as THREE.Mesh | undefined;
+        if (beam) ((beam.material as THREE.MeshBasicMaterial).opacity = 0.6 * Math.min(1, u.t / 3) * (0.85 + Math.sin(this.time * 3) * 0.15));
+      } else if (u.kind === 'lander') {
+        const since = 2.4 - u.t;
+        const pod = u.parts.pod;
+        const pl = pod.userData.placed as Placed | undefined;
+        if (!pl) continue;
+        // a shake, a pop of smoke, a little hop, a clank, a wobble
+        let h = 0;
+        if (since < 0.6) h = Math.abs(Math.sin(since * 60)) * 0.05;
+        else if (since < 1.5) h = Math.sin((Math.PI * (since - 0.6)) / 0.9) * 1.2;
+        else h = Math.abs(Math.sin((since - 1.5) * 9)) * 0.18 * Math.max(0, 1 - (since - 1.5) / 0.9);
+        pod.position.copy(pl.p0).addScaledVector(pl.up, h);
+        u.parts.button.scale.setScalar(since < 0.3 ? 0.7 : 1);
+        if (u.stage === 0 && since > 0.6) {
+          u.stage = 1;
+          sfx.pop();
+          for (let k = 0; k < 26; k++) surf.fx.emit(_v.copy(pl.p0).addScaledVector(pl.up, 0.4), _v2.set(rand(-4, 4), rand(0, 2), rand(-4, 4)), k % 3 ? 0xd8d4ee : 0xffb347, 1.4, 1.2, { grow: 2.2, drag: 1.2 });
+        }
+        if (u.stage === 1 && since > 1.5) {
+          u.stage = 2;
+          sfx.land();
+          for (let k = 0; k < 16; k++) surf.fx.emit(_v.copy(pl.p0).addScaledVector(pl.up, 0.2), _v2.set(rand(-3, 3), rand(0.5, 1.5), rand(-3, 3)), 0xc9b8f0, 1.2, 0.9, { grow: 1.6, drag: 1.4 });
+        }
+        if (u.t <= 0) pod.position.copy(pl.p0);
+      }
+    }
+  }
+
+  /** The sun disc's light: a golden beam from the disc out along the way to the Glass Field. */
+  private sunBeam(u: PlaceUse, on: boolean): void {
+    const surf = this.surface!;
+    let beam = u.parts.beam as THREE.Mesh | undefined;
+    if (!on) {
+      if (beam) beam.visible = false;
+      return;
+    }
+    const glass = surf.places.find((pl) => pl.def.id === 'glassfield');
+    if (!glass) return;
+    if (!beam) {
+      beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.3, 3.2, 1, 14, 1, true).translate(0, 0.5, 0),
+        new THREE.MeshBasicMaterial({ color: 0xfff2a8, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      );
+      beam.renderOrder = 3;
+      surf.scene.add(beam);
+      u.parts.beam = beam;
+    }
+    const g = surf.globe;
+    const from = u.parts.disc.getWorldPosition(_v);
+    const d0 = g.up(from, _v2);
+    const way = g.towards(d0, g.up(glass.centre, _v3), _v3);
+    // out towards it like a searchlight, rising so it shows over the stones and the hills
+    const dir = _w.copy(way).multiplyScalar(Math.cos(0.35)).addScaledVector(d0, Math.sin(0.35)).normalize();
+    beam.position.copy(from);
+    beam.quaternion.setFromUnitVectors(UP, dir);
+    beam.scale.set(1, 140, 1);
+    beam.visible = true;
+  }
+
+  /** Steps up to the Stargazer Dome's telescope: the view turns to the star system, starting on Dune. */
+  private openScope(): void {
+    const from = planetById('pebble').pos;
+    this.scope = { i: 0, dir: this.sightAt(0, new THREE.Vector3()).sub(from).normalize(), fov: 55, stick: 0 };
+    this.hud.prompt(null);
+    this.hud.scanRing(this.camera, null);
+    this.beam.visible = false;
+    $('scope').classList.add('on');
+    $('hud').classList.add('scoping');
+    sfx.whoosh();
+    this.scopeCaption();
+  }
+
+  private closeScope(silent = false): void {
+    if (!this.scope) return;
+    this.scope = null;
+    $('scope').classList.remove('on');
+    $('hud').classList.remove('scoping');
+    if (!silent) sfx.click();
+  }
+
+  /** Where a sight is in the star system, and how much of the sky to show around it. */
+  private sightAt(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const sight: Sight = SIGHTS[i];
+    if (sight === 'comet') {
+      // the head and the first part of its tail
+      this.space.cometAt(this.time, out);
+      return out.addScaledVector(_w.copy(out).normalize(), 380);
+    }
+    return out.copy(planetById(sight).pos);
+  }
+
+  private sightSize(i: number): number {
+    const sight: Sight = SIGHTS[i];
+    if (sight === 'comet') return 620;
+    const p = planetById(sight);
+    return p.radius * (sight === 'dune' ? 2.1 : 1.5);
+  }
+
+  private scopeCaption(): void {
+    const sc = this.scope;
+    if (!sc) return;
+    const s = this.state;
+    const sight: Sight = SIGHTS[sc.i];
+    const key = sight === 'dune' ? (questActive(s, 'p3') && !s.probe ? 'scopeDuneProbe' : s.hyperdrive ? 'scopeDuneOpen' : 'scopeDune') : sight === 'bloom' ? 'scopeBloom' : 'scopeComet';
+    const text = t(key);
+    $('scope-cap').textContent = text;
+    $('scope-dots').innerHTML = SIGHTS.map((_x, k) => `<i${k === sc.i ? ' class="on"' : ''}></i>`).join('');
+    const dev = this.input.device;
+    const turn = dev === 'gamepad' ? keyCap('', 'LS ↔', dev) : keyCap('A', '', dev) + keyCap('D', '', dev);
+    $('scope-keys').innerHTML = `${turn}${t('scopeNext')} &nbsp; ${keyCap('E', 'X', dev)}${t('scopeBack')}`;
+    say(text);
+  }
+
+  private updateScope(dt: number): void {
+    const sc = this.scope!;
+    const i = this.input;
+    if (i.pressed('use') || i.pressed('jump')) return this.closeScope();
+    const f = i.readFoot(dt);
+    let step = i.pressed('menuLeft') ? -1 : i.pressed('menuRight') ? 1 : 0;
+    // A / D: one sight per press (the stick already flicks with menuLeft / menuRight)
+    if (!step && i.device !== 'gamepad' && Math.abs(f.moveX) > 0.6 && Math.abs(sc.stick) <= 0.6) step = Math.sign(f.moveX);
+    sc.stick = f.moveX;
+    if (step) {
+      sc.i = (sc.i + step + SIGHTS.length) % SIGHTS.length;
+      sfx.click();
+      this.scopeCaption();
+    }
+    // the view swings round to the sight and zooms in on it
+    const from = planetById('pebble');
+    const target = this.sightAt(sc.i, _v);
+    sc.dir.lerp(_v2.copy(target).sub(from.pos).normalize(), dampFactor(3.5, dt)).normalize();
+    const eye = _v3.copy(from.pos).addScaledVector(sc.dir, from.radius * 1.15);
+    const want = (2 * Math.atan(this.sightSize(sc.i) / target.distanceTo(eye)) * 180) / Math.PI;
+    sc.fov += (want - sc.fov) * dampFactor(2.5, dt);
+    const cam = this.scopeCam;
+    cam.position.copy(eye);
+    cam.up.copy(UP);
+    cam.lookAt(_v2.copy(eye).add(sc.dir));
+    cam.fov = sc.fov;
+    cam.aspect = this.camera.aspect;
+    cam.updateProjectionMatrix();
+    this.hud.prompt(null);
   }
 
   private gather(n: ResourceNode, dt: number): void {
@@ -2245,6 +2498,12 @@ export class Game {
         if (d > 4 && d < 60) markers.push({ pos: lift(pl.stonePos, 2.8), label: '🔔', sub: `${Math.round(d)} m`, color: '#7ff6ff' });
       }
       if (surf.probe && !surf.probe.taken) markers.push({ pos: lift(surf.probe.group.position, 2), label: '📡', sub: `${Math.round(surf.probe.group.position.distanceTo(pp))} m`, color: '#ff5d73', target: true });
+      // while the sun disc shines, the way to the Glass Field
+      const disc = surf.uses.find((u) => u.kind === 'sundisc' && u.stage > 0 && u.t > 0);
+      const glass = disc && surf.places.find((pl) => pl.def.id === 'glassfield');
+      if (glass) markers.push({ pos: lift(glass.centre, 6), label: '🔮', sub: `${Math.round(surf.placeDist(glass, pp))} m`, color: '#ffd23f', target: true });
+      // through the telescope: nothing on the ground is in view
+      if (this.scope) markers.length = 0;
       const rows: [string, string][] =
         dev === 'gamepad'
           ? [
@@ -2369,7 +2628,33 @@ export class Game {
         /** The current quest's objectives per helper (label key, count, need). */
         objectives: Object.fromEntries((Object.keys(QUESTS) as NpcId[]).map((n) => [n, currentQuest(this.state, n)?.objectives(this.state).map((o) => ({ label: o.label, have: o.have, need: o.need })) ?? []])),
         credit: { ...this.state.credit },
+        scope: this.scope ? SIGHTS[this.scope.i] : null,
       }),
+      /** The things to use here: which place, what kind, how often used, and whether busy. */
+      uses: () =>
+        this.surface?.uses.map((u) => ({
+          place: u.place,
+          kind: u.kind,
+          count: u.count,
+          busy: u.t > 0,
+          stage: u.stage,
+          // the lander's height over where it stands; the giant's eye; the sun beam
+          lift: u.kind === 'lander' ? Math.round(this.surface!.alt(u.parts.pod.position) * 100 - this.surface!.alt((u.parts.pod.userData.placed as Placed).p0) * 100) / 100 : 0,
+          eye: u.kind === 'knock' ? u.parts.eye.visible : false,
+          beam: !!u.parts.beam?.visible,
+          // where the sun beam starts and a point 40 m along it (map x, height, z)
+          beamFrom: u.parts.beam?.visible ? this.mapPos(u.parts.beam.position).map(Math.round) : null,
+          beamAt: u.parts.beam?.visible ? this.mapPos(_v.set(0, 40 / u.parts.beam.scale.y, 0).applyMatrix4(u.parts.beam.matrixWorld)).map(Math.round) : null,
+        })) ?? [],
+      /** The telescope's view: the sight, its field of view and how far off the sight is from the middle (degrees). */
+      scopeView: () => {
+        const sc = this.scope;
+        if (!sc) return null;
+        const target = this.sightAt(sc.i, new THREE.Vector3());
+        const dir = target.sub(this.scopeCam.position).normalize();
+        const off = (Math.acos(clamp(dir.dot(this.scopeCam.getWorldDirection(new THREE.Vector3())), -1, 1)) * 180) / Math.PI;
+        return { sight: SIGHTS[sc.i], fov: Math.round(sc.fov * 10) / 10, off: Math.round(off * 10) / 10, caption: $('scope-cap').textContent };
+      },
       /** Puts the astronaut next to a thing of the given kind, facing it. */
       goNear: (what: string, high = false) => {
         const surf = this.surface;
@@ -2396,7 +2681,17 @@ export class Game {
           pos = this.ship.pos.clone();
           dist = 3.6;
         } else if (what === 'probe') pos = surf.probe?.group.position ?? null;
-        else if (what.startsWith('place:')) {
+        else if (what.startsWith('use:')) {
+          // stand on the spot for a place's usable thing, facing the place
+          const u = surf.uses.find((x) => x.place === what.slice(4));
+          const pl = surf.places.find((x) => x.def.id === what.slice(4));
+          if (!u || !pl) return false;
+          this.standNear(u.pos, 0.3, 500);
+          this.footYaw = this.yawTo(pl.centre);
+          this.footPitch = 0.25;
+          this.snapFootCamera(7, 3);
+          return true;
+        } else if (what.startsWith('place:')) {
           const pl = surf.places.find((x) => x.def.id === what.slice(6));
           pos = pl ? pl.stonePos.clone() : null;
           dist = 1.8;

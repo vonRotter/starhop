@@ -78,10 +78,25 @@ export interface PlaceCtx {
   movers: { o: THREE.Object3D; kind: 'bob' | 'spin' | 'sway'; base: number; phase: number; amp: number }[];
   /** Spots that puff steam or sparkles. */
   puffs: { p: THREE.Vector3; color: number; rate: number; up: number }[];
+  /** Things you can use (E): stand within r of (x, y, z). Parts are what the game animates. */
+  uses: PlaceUseDef[];
   /** Called before a place is built (the ground's frame moves to its centre)... */
   begin(def: PlaceDef): void;
   /** ...and after: sets it onto the planet. Returns the echo stone's and the centre's world points. */
   end(stone: THREE.Vector3): { stonePos: THREE.Vector3; centre: THREE.Vector3 };
+}
+
+/** What a usable thing in a place does (see the game's `useThing`). */
+export type UseKind = 'scope' | 'knock' | 'sundisc' | 'lander';
+
+export interface PlaceUseDef {
+  kind: UseKind;
+  place: string;
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  parts: Record<string, THREE.Object3D>;
 }
 
 export interface PlaceRt {
@@ -225,6 +240,8 @@ const BUILD: Record<string, Builder> = {
     const door = mesh(sharedGeo('obsDoor', () => new THREE.BoxGeometry(1.8, 2.4, 0.3)), toon(COLORS.sky));
     put(ctx, door, x, y + 1.6, z + 5.05, false);
     solid(ctx, x, z, 5.2, y + 3 + 4.6, y - 1);
+    // step up to the door and look through the telescope
+    ctx.uses.push({ kind: 'scope', place: d.id, x, y, z: z + 6.4, r: 2.4, parts: { door } });
     return new THREE.Vector3(x + 3.2, y, z + 7.5);
   },
 
@@ -314,6 +331,10 @@ const BUILD: Record<string, Builder> = {
     g.rotation.z = 0.12;
     put(ctx, g, x, y, z);
     solid(ctx, x, z, 2.3, y + 5, y - 1);
+    // the old start button by the window
+    const button = mesh(sphereGeo(0.22, 10, 8), toon(COLORS.coral, { emissive: 0x401010 }), 0.9, 2.2, 2.05);
+    g.add(button);
+    ctx.uses.push({ kind: 'lander', place: d.id, x, y, z: z + 3.6, r: 2.4, parts: { pod: g, window: win, button } });
     // the parachute lies spread out on the ground beside it
     const chute = new THREE.Group();
     for (let i = 0; i < 8; i++) {
@@ -548,6 +569,15 @@ const BUILD: Record<string, Builder> = {
       for (const f of [-1.6, 1.4]) beast.add(mesh(sphereGeo(0.8, 12, 8), toon(0xe8e2ff), f, 0.6, s * 1.6));
     }
     beast.add(mesh(sphereGeo(0.35, 10, 8), toon(0xffb3d0), 4.45, 2.85, 0));
+    // one eye that opens for a moment when you knock often enough (hidden while it sleeps)
+    const eye = new THREE.Group();
+    const white = mesh(sphereGeo(0.3, 12, 10), toon(COLORS.white));
+    white.scale.set(0.6, 1, 1);
+    eye.add(white, mesh(sphereGeo(0.15, 10, 8), basic(COLORS.ink), 0.13, 0, 0));
+    eye.position.set(4.25, 3.4, 0.55);
+    eye.visible = false;
+    beast.add(eye);
+    const lid = beast.children.find((c) => c.position.z > 0.5 && c.position.y === 3.4) as THREE.Object3D;
     beast.rotation.y = 0.4;
     put(ctx, beast, x, y, z);
     const ice = mesh(sharedGeo('iceBlock', () => faceted(new THREE.BoxGeometry(11, 7.5, 8, 1, 1, 1))), toon(0x8fd0ff, { transparent: true, opacity: 0.4, emissive: 0x18406a }));
@@ -566,6 +596,8 @@ const BUILD: Record<string, Builder> = {
       put(ctx, drift, dx, ctx.height(dx, dz) - 0.1, dz, false);
     }
     ctx.puffs.push({ p: new THREE.Vector3(x + 3, y + 5, z + 1.2), color: 0xffffff, rate: 0.6, up: 1 });
+    // knock on the ice in front of its face
+    ctx.uses.push({ kind: 'knock', place: d.id, x: x + Math.cos(0.4) * 6.6, y, z: z - Math.sin(0.4) * 6.6, r: 2.6, parts: { body, eye, lid } });
     return new THREE.Vector3(x - 1.5, y, z + 7.4);
   },
 
@@ -796,7 +828,9 @@ const BUILD: Record<string, Builder> = {
     disc.rotation.x = Math.PI / 2 - 0.3;
     put(ctx, disc, x - 1.4, y + 2.2, z);
     ctx.movers.push({ o: disc, kind: 'spin', base: 0, phase: 0, amp: 0.3 });
-    glowAt(ctx, x - 1.4, y + 2.2, z, 0xffd23f, 4);
+    const sunGlow = glowAt(ctx, x - 1.4, y + 2.2, z, 0xffd23f, 4);
+    // turn the disc: it points the way to the hidden glass field
+    ctx.uses.push({ kind: 'sundisc', place: d.id, x: x - 3.6, y, z, r: 2.4, parts: { disc, glow: sunGlow } });
     return new THREE.Vector3(x + 0.6, y + 1, z + 0.4);
   },
 

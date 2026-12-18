@@ -60,7 +60,16 @@ Warm Spring (refills air), the Crystal Tunnel and the Aurora Needle. Dune: the S
 (refills air), the Sun Stones, the Glass Field and the Jelly Nursery. Each place has an **echo
 stone** (E: listen): a line of the planet's story, read aloud if that is on, and a small cache of
 crystals, ice or star fruit. Two stones sit up high and need the jetpack. Hearing every stone in the
-system gives the nebula ship paint. Places are listed in the discovery log and counted on the planet
+system gives the nebula ship paint.
+
+**Things to use in places** (walk up, E / X). The *Stargazer Dome*'s door: look through the telescope
+at Dune inside its storm (with a hint about Pip's probe while that quest is on), at Bloom, and at a
+comet that loops round the sun (A D or the arrows / stick to turn, E, Esc or B to step back). Frost
+hides behind the sun as seen from Pebble, so it is not one of the sights. *Pip's First Lander*: press
+its old button and it sputters, pops and hops. *The Sleeping Giant*: knock on the ice and it snores
+(every third knock one eye opens for a moment). *The Sun Stones*: turn the sun disc and a beam of
+light and a marker show the way to the Glass Field, far round Dune, for 45 seconds. None of them
+gives resources, and none adds a wall. Places are listed in the discovery log and counted on the planet
 page.
 
 The quest log (J / View) has the quests, a discovery log with pictures of every creature, plant
@@ -146,6 +155,7 @@ swimming in and out of water, the geysers' distance and markers over the horizon
 `tests/quests.mjs` checks that the Bloom scan quest counts only Bloom's creatures (a Pebble scan does not),
 says so in English and Norwegian, and that a save from before keeps the progress its tracker showed (deliveries
 of star fruit, ice and crystals count whatever you carry, wherever you got it).
+`tests/interact.mjs` uses all four (keyboard and pad for the telescope).
 `tests/planets.mjs` takes screenshots of every planet. Set `CHROME` to the Chromium binary if it is not at
 `/opt/pw-browsers/...`.
 

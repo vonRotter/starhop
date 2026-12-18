@@ -122,6 +122,34 @@ html, body {
   border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.8); display: none;
 }
 #reticle.on { display: block; }
+/* looking through the Stargazer Dome's telescope: a round eyepiece, a caption, the keys */
+#scope { position: fixed; inset: 0; pointer-events: none; display: none; }
+#scope.on { display: block; }
+#scope .lens {
+  position: absolute; inset: 0;
+  background: radial-gradient(circle at 50% 46%, transparent 0 34vmin, rgba(12, 8, 30, 0.85) 35vmin, #0c081e 37vmin);
+}
+#scope .cross {
+  position: absolute; left: 50%; top: 46%; width: 68vmin; height: 68vmin; transform: translate(-50%, -50%);
+  border-radius: 50%; border: 3px solid rgba(191, 246, 255, 0.5);
+  background:
+    linear-gradient(rgba(191, 246, 255, 0.25), rgba(191, 246, 255, 0.25)) center / 1px 30% no-repeat,
+    linear-gradient(rgba(191, 246, 255, 0.25), rgba(191, 246, 255, 0.25)) center / 30% 1px no-repeat;
+}
+#scope-cap {
+  position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); margin: 0; width: min(760px, 90vw);
+  text-align: center; font-size: 24px; font-weight: 700; color: #fff; line-height: 1.3;
+  text-shadow: 0 3px 0 rgba(43, 35, 64, 0.6);
+}
+#scope-keys {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); white-space: nowrap;
+  font-size: 16px; font-weight: 600; color: #fff;
+}
+#scope-dots { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: flex; gap: 8px; }
+#scope-dots i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); }
+#scope-dots i.on { background: #bff6ff; }
+/* the ground's markers, prompts and panels make no sense through the telescope; toasts still show */
+#hud.scoping > :not(#toast) { visibility: hidden; }
 #fade {
   position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; display: flex;
   align-items: center; justify-content: center;
