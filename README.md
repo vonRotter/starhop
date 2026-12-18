@@ -17,7 +17,8 @@ to `main`; Pages must use **Settings → Pages → Source: GitHub Actions**).
 - **Frost**: snow, ice pillars (ice on top: use the jetpack) and geysers that throw you up high.
 - **Dune**: sand, mesas and crystals, hidden behind a space storm. Needs the hyperdrive.
 
-Quests from Pip: scan 3 kinds of creatures and bring 3 star fruit (reward: jetpack), bring 5 ice
+Quests from Pip: scan 3 kinds of creatures on Bloom (only kinds that live there count) and bring 3 star
+fruit (reward: jetpack), bring 5 ice
 (reward: hyperdrive; a jump costs 1 crystal), find the lost probe on Dune (reward: super scanner),
 and a star party with 4 star fruit and 4 ice (reward: an orbit ring and gold paint).
 
@@ -142,6 +143,9 @@ auto-landing hand control back (Z, steering) and that their messages go away. It
 warning. `tests/round.mjs` checks the round planets: walking round and back, gravity by size, lands, the
 cave, the moss face's lighting, a small creature in front of the astronaut staying in view,
 swimming in and out of water, the geysers' distance and markers over the horizon.
+`tests/quests.mjs` checks that the Bloom scan quest counts only Bloom's creatures (a Pebble scan does not),
+says so in English and Norwegian, and that a save from before keeps the progress its tracker showed (deliveries
+of star fruit, ice and crystals count whatever you carry, wherever you got it).
 `tests/planets.mjs` takes screenshots of every planet. Set `CHROME` to the Chromium binary if it is not at
 `/opt/pw-browsers/...`.
 

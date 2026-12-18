@@ -2366,6 +2366,9 @@ export class Game {
         target: this.state.target,
         jetpack: this.state.jetpack,
         hyperdrive: this.state.hyperdrive,
+        /** The current quest's objectives per helper (label key, count, need). */
+        objectives: Object.fromEntries((Object.keys(QUESTS) as NpcId[]).map((n) => [n, currentQuest(this.state, n)?.objectives(this.state).map((o) => ({ label: o.label, have: o.have, need: o.need })) ?? []])),
+        credit: { ...this.state.credit },
       }),
       /** Puts the astronaut next to a thing of the given kind, facing it. */
       goNear: (what: string, high = false) => {
@@ -2563,6 +2566,7 @@ export class Game {
         this.hud.inventory(this.state);
       },
       useItem: (key: string) => this.useItem(key),
+      save: () => this.save(),
       /** Test setup: overwrite one top-level save field. */
       set: (key: string, value: unknown) => {
         (this.state as unknown as Record<string, unknown>)[key] = value;

@@ -50,6 +50,12 @@ export interface GameState {
   echoes: string[];
   /** Lands (biomes) walked into: each says its name the first time only. */
   lands: string[];
+  /**
+   * Quest progress carried over from an older save whose count no longer follows the new rule (by
+   * objective key): e.g. creature kinds scanned on other planets before "scan on Bloom" counted
+   * Bloom only. Added to the count so an old save never loses what its tracker showed.
+   */
+  credit: Record<string, number>;
 }
 
 export function newState(): GameState {
@@ -81,6 +87,7 @@ export function newState(): GameState {
     places: [],
     echoes: [],
     lands: [],
+    credit: {},
   };
 }
 
@@ -100,12 +107,21 @@ export function migrate(raw: Record<string, unknown>): GameState | null {
   // Old hat ids (party hat, crown...) become their science-fiction replacements.
   if (Array.isArray(s.hats)) s.hats = [...new Set(s.hats.map((h) => OLD_HATS[h] ?? h))] as HatId[];
   if (s.hat && OLD_HATS[s.hat]) s.hat = OLD_HATS[s.hat];
-  return {
+  const out = {
     ...base,
     ...s,
     inv: { ...base.inv, ...(s.inv ?? {}) },
     npc: { pip: { ...base.npc.pip, ...(s.npc?.pip ?? {}) }, bolt: { ...base.npc.bolt, ...(s.npc?.bolt ?? {}) } },
+    credit: { ...(s.credit ?? {}) },
   } as GameState;
+  // Saves from before quest counts followed the planet: "scan 3 creature kinds on Bloom" used to
+  // count kinds from every planet. If that quest is under way, keep the kinds from elsewhere that
+  // were already counted, so its tracker does not go backwards.
+  if (!s.credit && out.npc.pip.i === 0 && out.npc.pip.acc) {
+    const elsewhere = Math.min(3, creatureKinds(out)) - Math.min(3, creatureKindsOn(out, 'bloom'));
+    if (elsewhere > 0) out.credit.p1scan = elsewhere;
+  }
+  return out;
 }
 
 const SAVE_KEY = 'starhop.save';
@@ -155,6 +171,13 @@ export function saveSetting(key: string, value: string): void {
 export const creatureKinds = (s: GameState): number =>
   s.finds.filter((f) => SPECIES.find((x) => x.id === f)?.kind === 'creature').length;
 
+/** Creature kinds scanned that live on this planet (they are only found there). */
+export const creatureKindsOn = (s: GameState, planet: PlanetId): number =>
+  s.finds.filter((f) => {
+    const sp = SPECIES.find((x) => x.id === f);
+    return sp?.kind === 'creature' && sp.planet === planet;
+  }).length;
+
 // ------------------------------------------------------------------ quests
 
 export interface Objective {
@@ -196,7 +219,8 @@ export const QUESTS: Record<NpcId, QuestDef[]> = {
       thanks: 'pipThanks1',
       reward: 'gearJetpack',
       objectives: (s) => [
-        { icon: '🔍', label: 'oScanKinds', have: Math.min(3, creatureKinds(s)), need: 3 },
+        // only kinds that live on Bloom count (plus what an older save had already counted)
+        { icon: '🔍', label: 'oScanKindsBloom', have: Math.min(3, creatureKindsOn(s, 'bloom') + (s.credit.p1scan ?? 0)), need: 3 },
         { icon: '⭐', label: 'oFruit', have: have(s, 'fruit', 3), need: 3 },
       ],
       complete: (s) => {

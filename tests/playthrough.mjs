@@ -124,6 +124,9 @@ try {
   step('scan a Rockpup and gather a crystal on Pebble');
   await scan('rockpup');
   await snap('scanned-rockpup');
+  // the quest asks for creatures on Bloom: a Pebble scan does not count
+  i = await info();
+  if (i.objectives.pip[0].have !== 0) throw new Error(`a Pebble creature counted for the Bloom quest: ${JSON.stringify(i.objectives.pip)}`);
   await gather('crystal', 1);
 
   step('board, take off, autopilot to Bloom');

@@ -125,8 +125,8 @@ const S: Record<string, [string, string]> = {
   pipName: ['Pip', 'Pip'],
   pipHello: ['Hi {name}! I am Pip. Welcome to my outpost!', 'Hei {name}! Jeg er Pip. Velkommen til basen min!'],
   pipQ1: [
-    'Fly to green Bloom. Scan 3 kinds of creatures and bring me 3 star fruit. I will give you a jetpack!',
-    'Fly til grønne Blomst. Skann 3 slags dyr og gi meg 3 stjernefrukter. Da får du en jetpakke!',
+    'Fly to green Bloom. Scan 3 kinds of creatures that live there, and bring me 3 star fruit. I will give you a jetpack!',
+    'Fly til grønne Blomst. Skann 3 slags dyr som bor der, og gi meg 3 stjernefrukter. Da får du en jetpakke!',
   ],
   pipQ2: [
     'Brr! Fly to Frost and bring me 5 ice. Some ice is up high. Use the jetpack! I will build you a hyperdrive.',
@@ -154,7 +154,7 @@ const S: Record<string, [string, string]> = {
   q1Title: ['Life on Bloom', 'Liv på Blomst'],
   q2Title: ['Ice for Pip', 'Is til Pip'],
   q3Title: ['The lost probe', 'Den borte sonden'],
-  oScanKinds: ['Scan creature kinds', 'Skann slags dyr'],
+  oScanKindsBloom: ['Scan creature kinds on Bloom', 'Skann slags dyr på Blomst'],
   oFruit: ['Star fruit', 'Stjernefrukt'],
   oIce: ['Ice', 'Is'],
   oProbe: ['Find the probe on Dune', 'Finn sonden på Dyne'],
