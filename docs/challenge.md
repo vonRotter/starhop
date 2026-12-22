@@ -70,3 +70,55 @@ these places:
   of these reactions *means* anything. They are answers without a question.
 
 The last point is where most of the design below comes from.
+
+## Part 2: what was built from that list
+
+Every new thing can be left alone. No quest needs a trial or the mystery, and the quests' own counts
+are as they were. "Extra time" in Options makes everything timed go slower; it is off unless the
+player turns it on.
+
+### Creatures that must be worked out
+
+| Creature | What works | How you first meet it safely |
+| --- | --- | --- |
+| Rollo (Pebble) | It hears you. Stand still when its head is up, walk when it is down | It rolls away; nothing is lost |
+| Moonmoth (Pebble, far side) | It flies to light. Light lamps until it settles where you can reach | The lamps can be lit with no moth near |
+| Lilyhop (Bloom) | It always jumps for the lake. Get between it and the lake, and it hops the wrong way | It hops in and comes out again |
+| Steamray (Frost) | It rides on steam. Wait by a geyser, not too close, until it blows | It glides past, too high to scan |
+| Scuttle (Dune) | It charges in a straight line. Step aside, and it lies stunned | It stamps first; a bump costs one thing |
+
+### Star trials: one for each way of moving
+
+| Trial | What it asks | Gold |
+| --- | --- | --- |
+| The hopping stones (Pebble) | Low gravity: timing jumps | 9 s |
+| The falling stones (Bloom's cave) | Reading a rhythm: the shadow, then the stone | 4 s |
+| The arches (Bloom) | Flying low by hand | 17 s |
+| The breaking ice (Frost) | Jetpack: fuel against distance; or one bold leap | 16 s |
+| The perch (Frost) | Landing by hand: short pushes | 9 s |
+| The heavy ground (Dune) | High gravity: short jumps over rolling stones | 9 s |
+
+Failing costs the climb, or a few seconds. Three hard bumps force the ship down, and it is mended when
+it lands.
+
+### The mystery: the giant's song
+
+Four bells and three dark jewels stand before the sleeping giant on Frost. Each planet has a piece of
+its song: three notes in the glass on Dune, only while the sun disc shines; three from the flowers on
+Bloom, only for someone who stands still; three in the giant's own eye, after a third knock. The
+stars, through Pebble's telescope, show which piece comes first. Each new game has its own song. The
+notebook keeps what you have seen and nothing else; a hint comes only when its button is pressed. A
+wrong try lights the jewels that were right, says how many, and costs nothing. Waking it puts a moon
+in the sky for good.
+
+### The ending
+
+When all of Pip's and Bolt's quests are done a big lantern stands by the pad on Pebble. The player
+lights it when they like: evening falls, Pip, Bolt and the creatures you have found dance, lanterns
+rise, there are fireworks, and a last card shows what you have done and what is still out there.
+
+### How it was checked
+
+With simulated players (`tests/kit.mjs`): a practised one who sees things 0.25 s late, and a newcomer
+who sees them 0.6 s late and slips one time in eight. These numbers are assumptions, not
+measurements of children or of anyone else. No real person has tried any of it yet.

@@ -1,3 +1,4 @@
+import { newSong, type SongState } from './mystery';
 import { profileKey } from '../couch';
 import { SPECIES, type PlanetId, type ResourceId, type SpeciesId } from './planets';
 
@@ -58,6 +59,10 @@ export interface GameState {
   credit: Record<string, number>;
   /** Best times in the star trials (seconds), by trial. */
   trials: Record<string, number>;
+  /** The mystery of the giant's song (mystery.ts). */
+  song: SongState;
+  /** The feast lantern has been lit: the game has been finished (ending.ts). */
+  ended: boolean;
 }
 
 export function newState(): GameState {
@@ -91,10 +96,15 @@ export function newState(): GameState {
     lands: [],
     credit: {},
     trials: {},
+    song: newSong(),
+    ended: false,
   };
 }
 
 /** Brings an older save up to the current format (milestone 1 saves are v1). */
+/** Every quest from Pip and from Bolt is done. */
+export const allDone = (s: GameState): boolean => s.npc.pip.i >= QUESTS.pip.length && s.npc.bolt.i >= QUESTS.bolt.length;
+
 export function migrate(raw: Record<string, unknown>): GameState | null {
   const base = newState();
   if (raw.v === 1) {
@@ -117,7 +127,10 @@ export function migrate(raw: Record<string, unknown>): GameState | null {
     npc: { pip: { ...base.npc.pip, ...(s.npc?.pip ?? {}) }, bolt: { ...base.npc.bolt, ...(s.npc?.bolt ?? {}) } },
     credit: { ...(s.credit ?? {}) },
     trials: { ...(s.trials ?? {}) },
+    song: { ...base.song, ...(s.song ?? {}) },
   } as GameState;
+  // Finished before there was an ending: stays finished, with the lantern already lit.
+  if (s.ended === undefined) out.ended = allDone(out);
   // Saves from before quest counts followed the planet: "scan 3 creature kinds on Bloom" used to
   // count kinds from every planet. If that quest is under way, keep the kinds from elsewhere that
   // were already counted, so its tracker does not go backwards.

@@ -115,6 +115,27 @@ export const sfx = {
     tone(150, 0.12, 'triangle', 0.35, -40);
     tone(140, 0.12, 'triangle', 0.35, -40, 0.2);
   },
+  /** The giant's bells: one note each. */
+  bell: (i: number) => {
+    const f = [392, 494, 587, 784][i];
+    tone(f, 1.3, 'sine', 0.24);
+    tone(f * 2.4, 0.5, 'sine', 0.06);
+  },
+  /** One of the jewels answers: lit, or not. */
+  jewel: (on: boolean) => {
+    if (on) [880, 1318].forEach((f, i) => tone(f, 0.5, 'triangle', 0.16, 0, i * 0.08));
+    else tone(150, 0.35, 'triangle', 0.22, -60);
+  },
+  /** A firework far up. */
+  burst: () => {
+    noise(0.9, 0.16, 900, 140);
+    tone(90, 0.35, 'sine', 0.2, -50);
+  },
+  /** The giant wakes: its whole song in deep, rising chords. */
+  waking: () => {
+    [130.8, 164.8, 196, 261.6, 329.6, 392, 523.3].forEach((f, i) => tone(f, 3.2, 'sine', 0.14, 0, i * 0.35));
+    noise(2.5, 0.12, 300, 900);
+  },
   /** The sleeping giant: a long, low, rumbling snore. */
   snore: () => {
     noise(1.8, 0.3, 260, 90);
@@ -265,7 +286,7 @@ export function setHum(level: number, boost: boolean): void {
 // Little synthesized loops per area: a soft pad, a bass, an arpeggio, a bell line and, for some
 // areas, light drums. Each song is four bars of four chords (MIDI notes).
 
-export type MusicArea = 'title' | 'space' | 'pebble' | 'bloom' | 'frost' | 'dune' | 'race';
+export type MusicArea = 'title' | 'feast' | 'space' | 'pebble' | 'bloom' | 'frost' | 'dune' | 'race';
 
 interface Song {
   bpm: number;
@@ -279,6 +300,7 @@ interface Song {
 
 const SONGS: Record<MusicArea, Song> = {
   title: { bpm: 80, chords: [[50, 57, 62, 65], [46, 53, 58, 62], [41, 53, 57, 60], [48, 55, 60, 64]], arp: 'sine', pad: 'triangle', drums: 0, bell: true },
+  feast: { bpm: 112, chords: [[48, 55, 60, 64], [43, 55, 59, 62], [45, 57, 60, 64], [41, 53, 57, 60]], arp: 'triangle', pad: 'triangle', drums: 1, bell: true },
   space: { bpm: 84, chords: [[50, 57, 62, 65], [46, 53, 58, 62], [41, 53, 57, 60], [48, 55, 60, 64]], arp: 'sine', pad: 'sine', drums: 0, bell: true },
   pebble: { bpm: 100, chords: [[48, 55, 60, 64], [45, 52, 57, 60], [41, 53, 57, 60], [43, 55, 59, 62]], arp: 'triangle', pad: 'triangle', drums: 1, bell: true },
   bloom: { bpm: 116, chords: [[43, 55, 59, 62], [40, 52, 55, 59], [48, 55, 60, 64], [50, 57, 62, 66]], arp: 'square', pad: 'triangle', drums: 1, bell: false, cutoff: 1800 },

@@ -597,7 +597,7 @@ const BUILD: Record<string, Builder> = {
     }
     ctx.puffs.push({ p: new THREE.Vector3(x + 3, y + 5, z + 1.2), color: 0xffffff, rate: 0.6, up: 1 });
     // knock on the ice in front of its face
-    ctx.uses.push({ kind: 'knock', place: d.id, x: x + Math.cos(0.4) * 6.6, y, z: z - Math.sin(0.4) * 6.6, r: 2.6, parts: { body, eye, lid } });
+    ctx.uses.push({ kind: 'knock', place: d.id, x: x + Math.cos(0.4) * 6.6, y, z: z - Math.sin(0.4) * 6.6, r: 2.6, parts: { body, eye, lid, ice } });
     return new THREE.Vector3(x - 1.5, y, z + 7.4);
   },
 

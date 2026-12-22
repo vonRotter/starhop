@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { SongPlace, makeMoon, type SongState } from './mystery';
+import { Party } from './ending';
 import { Trials } from './trials';
 import { Noise3D, SeededRandom, clamp, lerp } from '../core/math';
 import { COLORS, basic, darken, disposeMat, faceted, glowTexture, mesh, sharedGeo, sphereGeo, toon } from '../core/palette';
@@ -257,7 +259,7 @@ export class Surface {
   /** Water you can swim in (ponds, springs, the marsh lake): direction, radius, surface height. */
   readonly waters: { d: THREE.Vector3; r: number; level: number }[] = [];
   readonly bouncePads: { d: THREE.Vector3; top: number; r: number }[] = [];
-  private readonly chimes: { d: THREE.Vector3; note: number; cool: number; head: THREE.Object3D }[] = [];
+  readonly chimes: { d: THREE.Vector3; note: number; cool: number; head: THREE.Object3D }[] = [];
   readonly movers: PlaceCtx['movers'] = [];
   /** Things in places you can use (telescope, the giant's ice, the sun disc, the old lander). */
   readonly uses: PlaceUse[] = [];
@@ -319,7 +321,9 @@ export class Surface {
 
   constructor(
     readonly def: PlanetDef,
-    opts: { probe: boolean; gears?: number[] | null; sensors?: number[]; shadows?: boolean; shadowSize?: number; detail?: boolean },
+    opts: { probe: boolean; gears?: number[] | null; sensors?: number[]; shadows?: boolean; shadowSize?: number; /** This game's song (the mystery); left out, it is not there. */
+  song?: SongState;
+  detail?: boolean },
   ) {
     this.globe = new Globe(def.size);
     this.fr = this.globe.pad;
@@ -403,10 +407,46 @@ export class Surface {
     }
     // last of all, so that nothing else moves for them
     this.trials = new Trials(this);
+    this.song = opts.song ? new SongPlace(this, opts.song) : null;
+    if (opts.song?.done) this.addMoon();
+  }
+
+  addParty(lit: boolean): void {
+    if (this.def.id === 'pebble') this.party ??= new Party(this, 3, 20, lit);
+  }
+
+  /** Where the giant's moon stands in the sky. */
+  moonDir(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(-0.45, 0.42, -0.79).normalize().applyQuaternion(this.sky.quaternion);
   }
 
   /** The star trials on this planet (trials.ts). */
   readonly trials: Trials;
+  /** This planet's part of the giant's song (mystery.ts). */
+  readonly song: SongPlace | null;
+  /** The feast lantern by the pad on Pebble, once every quest is done (ending.ts). */
+  party: Party | null = null;
+  /** 0..1: evening on Pebble, wherever you stand (during the feast). */
+  evening = 0;
+  /** The camera's right-hand side (world), for things that must stand side by side as you look. */
+  readonly viewRight = new THREE.Vector3(1, 0, 0);
+  private moon: THREE.Group | null = null;
+
+  /** The ice the giant sleeps in. */
+  get giantIce(): THREE.Object3D | null {
+    return this.uses.find((u) => u.kind === 'knock')?.parts.ice ?? null;
+  }
+
+  /** The giant is awake: its moon stands in every sky, with a breath of northern lights. */
+  addMoon(): void {
+    if (this.moon) return;
+    this.moon = makeMoon(26);
+    this.moon.position.set(-0.45, 0.42, -0.79).multiplyScalar(600);
+    this.moon.lookAt(0, 0, 0);
+    this.sky.add(this.moon);
+    const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
+    if (u.uAurora.value < 0.3) u.uAurora.value = 0.3;
+  }
   private motes: Motes | null = null;
   private grass: THREE.InstancedMesh | null = null;
 
@@ -1703,11 +1743,12 @@ export class Surface {
 
   /** Pebble's Glowwood lies in a long dusk: the light dims and the sky turns violet as you walk in. */
   private updateDusk(up: THREE.Vector3): void {
-    const k = biomeBlend(this.def.id, up).outer;
+    const k = Math.max(this.evening, biomeBlend(this.def.id, up).outer);
     if (Math.abs(k - this.dusk) < 0.002) return;
     this.dusk = k;
     this.dim = 0.45 * k;
-    this.sun.intensity = lerp(2.2, 0.8, k);
+    // (lighter at the feast, so the guests' faces show)
+    this.sun.intensity = lerp(2.2, this.evening > 0 ? 1.7 : 0.8, k);
     const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
     (u.uTop.value as THREE.Color).copy(this.skyTop).lerp(DUSK_TOP, k);
     (u.uHorizon.value as THREE.Color).copy(this.skyHorizon).lerp(DUSK_HORIZON, k);
@@ -1792,6 +1833,7 @@ export class Surface {
   update(dt: number, time: number, player: THREE.Vector3, focus: THREE.Vector3, camera: THREE.Camera, frame: THREE.Quaternion): { geyserLaunch: boolean; bounce: boolean; chime: number } {
     this.sky.position.copy(camera.position);
     this.sky.quaternion.copy(frame);
+    this.viewRight.setFromMatrixColumn(camera.matrixWorld, 0);
     const up = _p.set(0, 1, 0).applyQuaternion(frame);
     this.hemi.position.copy(up);
     this.scene.environmentRotation.setFromQuaternion(_q.copy(frame).invert());

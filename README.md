@@ -31,7 +31,29 @@ The **workbench** in Pip's outpost turns resources into upgrades (boost, energy 
 needs Bolt's plans), ship paint (💎1 🧊1) and helmet gear (⭐2: antenna headset, holo visor, radar dish). Owned
 paint and hats can be swapped there for free.
 
-Hazards are gentle: on Frost and Dune an air meter runs down while you walk and refills by the
+**Creatures with a mind.** Five kinds each have a habit to work out before you can get near enough to
+scan them: the Rollo listens, the Moonmoth follows light, the Lilyhop always jumps for the lake, the
+Steamray comes to geysers, and the Scuttle charges in a straight line (`src/game/behave.ts`). The
+kinds Pip's first quest needs are as easy as before.
+
+**Star trials.** Six short courses, one for each way of moving: hopping in low gravity, flying low
+through arches, falling stones in the cave, breaking ice by jetpack, landing by hand on a perch, and
+rolling stones in heavy gravity (`src/game/trials.ts`). Touch the star at the start to begin; each has
+a gold time. The first star gives two crystals, all six give the starlight ship paint. In the air,
+hard bumps dent the ship; the third forces it down, and it is mended when it lands. *Extra time* in
+Options slows everything that is timed.
+
+**The giant's song.** A mystery across all four planets, told by places and never by a marker
+(`src/game/mystery.ts`). The log gets a notebook page once you have found something; it writes down
+only what you have seen, and gives a hint when you press for one. The answer differs from game to game.
+
+**The end.** When all of Pip's and Bolt's quests are done, a big lantern stands by the pad on Pebble.
+Light it, and the star feast begins (`src/game/ending.ts`); afterwards you can play on. A save that
+had finished every quest before there was an ending counts as finished.
+
+What the game asks of the player, place by place and quest by quest: `docs/challenge.md`.
+
+Air, ice and wind: on Frost and Dune an air meter runs down while you walk and refills by the
 ship (the air suit doubles it); running out just puts you back at the ship and drops one of each
 resource. Frost has slippery ice patches and geysers that rumble before they blow. Dune has
 sandstorms every minute or so: the view closes in and the wind pushes you, unless you shelter on
@@ -63,11 +85,11 @@ crystals, ice or star fruit. Two stones sit up high and need the jetpack. Hearin
 system gives the nebula ship paint.
 
 **Things to use in places** (walk up, E / X). The *Stargazer Dome*'s door: look through the telescope
-at Dune inside its storm (with a hint about Pip's probe while that quest is on), at Bloom, and at a
-comet that loops round the sun (A D or the arrows / stick to turn, E, Esc or B to step back). Frost
+at Dune inside its storm (with a hint about Pip's probe while that quest is on), at Bloom, at a
+comet that loops round the sun, and at a giant drawn in stars (A D or the arrows / stick to turn, E, Esc or B to step back). Frost
 hides behind the sun as seen from Pebble, so it is not one of the sights. *Pip's First Lander*: press
 its old button and it sputters, pops and hops. *The Sleeping Giant*: knock on the ice and it snores
-(every third knock one eye opens for a moment). *The Sun Stones*: turn the sun disc and a beam of
+(every third knock one eye opens for seven seconds). *The Sun Stones*: turn the sun disc and a beam of
 light and a marker show the way to the Glass Field, far round Dune, for 45 seconds. None of them
 gives resources, and none adds a wall. Places are listed in the discovery log and counted on the planet
 page.
@@ -162,6 +184,10 @@ says so in English and Norwegian, and that a save from before keeps the progress
 of star fruit, ice and crystals count whatever you carry, wherever you got it).
 `tests/island.mjs` checks what the island hears: a quest handed in, an old save filled in, nothing without a profile.
 `tests/interact.mjs` uses all four (keyboard and pad for the telescope).
+The challenge tests play with simulated players that see things late and make slips (`tests/kit.mjs`; the
+numbers are assumptions): `tests/creatures.mjs` (each creature's habit), `tests/trials.mjs` (each trial;
+`node tests/trials.mjs perch` runs one), `tests/mystery.mjs` (the whole song, wrong tries, hints, saves at each
+step) and `tests/ending.mjs` (when it comes, skipping, again, old saves).
 `tests/planets.mjs` takes screenshots of every planet. Set `CHROME` to the Chromium binary if it is not at
 `/opt/pw-browsers/...`.
 

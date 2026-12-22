@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Noise2D } from '../core/math';
 import { glowTexture, toon } from '../core/palette';
+import { STARS_DIR, makeConstellation, makeMoon, songOf, type SongState } from './mystery';
 import { PLANETS, STORM_RADIUS, SUN_RADIUS, planetById, type PlanetDef } from './planets';
 
 // The star system: a sun, four toon planets with soft atmosphere rims, a starfield over a nebula
@@ -161,6 +162,26 @@ export class Space {
     this.storm.position.copy(planetById('dune').pos);
     s.add(this.storm);
     this.buildComet();
+    this.moon.position.copy(planetById('frost').pos);
+    this.moon.visible = false;
+    s.add(this.moon);
+  }
+
+  /** The giant's moon, once it is awake: a small one, going round Frost. */
+  private readonly moon = makeMoon(26);
+  private stars2: THREE.Group | null = null;
+  private stars2Key = '';
+
+  /** Hangs up this game's constellation, and the moon if the giant is awake. */
+  setSong(s: SongState): void {
+    this.moon.visible = s.done;
+    const key = `${s.seed}${s.done}`;
+    if (key === this.stars2Key) return;
+    this.stars2Key = key;
+    this.stars2?.removeFromParent();
+    this.stars2 = makeConstellation(songOf(s.seed), s.done);
+    this.stars2.lookAt(_away.copy(STARS_DIR).negate());
+    this.scene.add(this.stars2);
   }
 
   private buildComet(): void {
@@ -259,6 +280,13 @@ export class Space {
     this.sky.position.copy(camera.position);
     this.stars.position.copy(camera.position);
     this.stormMat.uniforms.uTime.value = time;
+    if (this.stars2) this.stars2.position.copy(camera.position).addScaledVector(STARS_DIR, 880);
+    if (this.moon.visible) {
+      const f = planetById('frost');
+      const a = time * 0.05;
+      this.moon.position.set(Math.cos(a), 0.35, Math.sin(a)).multiplyScalar(f.radius * 1.75).add(f.pos);
+      this.moon.quaternion.copy(camera.quaternion);
+    }
     for (const p of this.planets) p.surface.rotation.y += dt * 0.01;
     this.cometAt(time, this.comet.position);
     // the tail (built along -y) points away from the sun

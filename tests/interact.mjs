@@ -120,9 +120,11 @@ v = await sh('scopeView');
 check(v.off < 4 && /comet/.test(v.caption), 'the comet in view', JSON.stringify(v));
 await page.screenshot({ path: `${SHOTS}interact-03-scope-comet.png` });
 await press('ArrowRight');
+check(await until(async () => (await info()).scope === 'stars'), 'then to the giant drawn in stars');
+await press('ArrowRight');
 check(await until(async () => (await info()).scope === 'dune'), 'and round again to Dune');
 await press('ArrowLeft');
-check(await until(async () => (await info()).scope === 'comet'), 'left goes back');
+check(await until(async () => (await info()).scope === 'stars'), 'left goes back');
 await press('Escape');
 check(await until(async () => (await info()).scope === null), 'Esc steps back out');
 let i = await info();
@@ -180,7 +182,8 @@ for (let k = 1; k <= 3; k++) {
   if (k === 3) {
     eyeSeen = (await peak("window.__sh.uses().find((u) => u.place === 'giant').eye ? 1 : 0", 2.6)) === 1;
   }
-  check(await until(async () => !(await use('giant')).busy, 20000), `the snore ${k} ends`);
+  // (after the third the eye now stays open for seven seconds of game time: longer on a slow computer)
+  check(await until(async () => !(await use('giant')).busy, 60000), `the snore ${k} ends`);
 }
 check(eyeSeen, 'on the third knock an eye opens for a moment');
 check(!(await use('giant')).eye, 'and shuts again');

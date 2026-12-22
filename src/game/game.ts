@@ -19,12 +19,15 @@ import { Space } from './space';
 import { Globe } from './globe';
 import { BIOMES } from './biomes';
 import { Lander } from './lander';
+import { FEAST, captions } from './ending';
+import { STARS_DIR, songHints, type SongEvent } from './mystery';
 import { PERCH_RING, TRIALS, type TrialEvent } from './trials';
 import { CEILING, Surface, type Creature, type PlaceUse, type Placed, type ResourceNode, type Scannable } from './surface';
 import {
   NPC_HOME,
   PAINT_COLORS,
   QUESTS,
+  allDone,
   RACE_MEDALS,
   RECIPES,
   clearState,
@@ -46,9 +49,9 @@ import {
 import { doneIn, tellIsland } from './island';
 
 type Mode = 'title' | 'space' | 'air' | 'foot';
-type Overlay = 'title' | 'pause' | 'log' | 'dialog' | 'options' | 'craft' | null;
+type Overlay = 'title' | 'pause' | 'log' | 'dialog' | 'options' | 'craft' | 'ending' | null;
 type Quality = 'high' | 'medium' | 'low';
-const OVERLAYS = ['title', 'pause', 'log', 'dialog', 'options', 'craft'];
+const OVERLAYS = ['title', 'pause', 'log', 'dialog', 'options', 'craft', 'ending'];
 const SENS = [0.5, 0.75, 1, 1.4, 2];
 /** Seconds of air on hostile planets (without / with the air suit). */
 const AIR_SECS = [75, 150];
@@ -65,7 +68,7 @@ const _w = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** What the Stargazer Dome's telescope can be turned to (Frost hides behind the sun from Pebble). */
-const SIGHTS = ['dune', 'bloom', 'comet'] as const;
+const SIGHTS = ['dune', 'bloom', 'comet', 'stars'] as const;
 const USE_PROMPT: Record<PlaceUse['kind'], [string, string]> = { scope: ['pScope', '🔭'], knock: ['pKnock', '✊'], sundisc: ['pSunDisc', '☀️'], lander: ['pLander', '🔘'] };
 type Sight = (typeof SIGHTS)[number];
 
@@ -352,6 +355,7 @@ export class Game {
 
   private wireMenus(): void {
     $('t-continue').addEventListener('click', () => this.continueGame());
+    $('e-close').addEventListener('click', () => this.endFeast());
     $('t-new').addEventListener('click', () => {
       if (loadState()) {
         $('t-confirm').classList.add('on');
@@ -427,6 +431,17 @@ export class Game {
       }),
     );
     $('log-body').addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-songhint]')) {
+        sfx.click();
+        const g = this.state.song;
+        const h = songHints(g);
+        g.hints = Math.min(g.hints + 1, h.length);
+        this.renderLogPanel();
+        say(t(h[g.hints - 1]));
+        this.save();
+        $('log-close').focus({ preventScroll: true });
+        return;
+      }
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-hint]');
       if (!b) return;
       sfx.click();
@@ -485,9 +500,11 @@ export class Game {
       $(`${id}-no`).classList.toggle('on', getLang() === 'no');
     }
     const tabs = document.querySelectorAll<HTMLButtonElement>('#log .tabs button');
-    const names: Record<string, string> = { quests: t('tabQuests'), finds: t('tabFinds'), planets: t('tabPlanets'), gear: t('tabGear') };
+    const names: Record<string, string> = { quests: t('tabQuests'), finds: t('tabFinds'), planets: t('tabPlanets'), gear: t('tabGear'), song: `📓 ${t('tabSong')}` };
     tabs.forEach((b) => (b.textContent = names[b.dataset.tab!]));
-    ($('t-continue') as HTMLButtonElement).style.display = loadState() ? '' : 'none';
+    const saved = loadState();
+    ($('t-continue') as HTMLButtonElement).style.display = saved ? '' : 'none';
+    $('title').classList.toggle('finished', !!saved?.ended);
     if (this.overlay === 'log') this.renderLogPanel();
     this.hud.inventory(this.state);
     this.hud.tracker(this.state);
@@ -619,6 +636,9 @@ export class Game {
   private readonly hints = new Set<string>();
 
   private renderLogPanel(): void {
+    const song = document.querySelector<HTMLElement>('#log .tabs [data-tab="song"]')!;
+    song.style.display = this.state.song.seen.length ? '' : 'none';
+    if (this.logTab === 'song' && !this.state.song.seen.length) this.logTab = 'quests';
     $('log-body').innerHTML = renderLog(this.state, this.logTab, this.logTab === 'finds' ? thumbnails(this.renderer) : {}, this.hints);
     document.querySelectorAll<HTMLButtonElement>('#log .tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === this.logTab));
   }
@@ -685,6 +705,7 @@ export class Game {
     this.race.reset();
     this.air = 1;
     for (const n of Object.keys(this.npcReady) as NpcId[]) this.npcReady[n] = questReady(this.state, n);
+    this.space.setSong(this.state.song);
     this.applyGear();
     this.hud.inventory(this.state);
     this.hud.tracker(this.state);
@@ -720,6 +741,10 @@ export class Game {
 
   private leaveSurface(): void {
     this.closeScope(true);
+    this.feast = null;
+    this.bean.wave = false;
+    if (this.watching) $('hud').classList.remove('watching');
+    this.watching = false;
     if (this.surface) {
       this.surface.dispose();
       this.surface = null;
@@ -774,7 +799,10 @@ export class Game {
       shadows: this.quality !== 'low',
       shadowSize: this.quality === 'high' ? 1024 : 512,
       detail: this.quality !== 'low',
+      song: s.song,
     });
+    if (allDone(s)) surf.addParty(s.ended);
+    this.lookedAway = false;
     this.air = 1;
     this.stormPhase = '';
     this.surface = surf;
@@ -940,6 +968,14 @@ export class Game {
         }
       }
     }
+    if (this.songAfter > 0 && !this.overlay) {
+      this.songAfter -= dt;
+      if (this.songAfter <= 0) {
+        sfx.medal();
+        this.hud.toast(`🌙 ${t('songAfter')}`, 5);
+        say(t('songAfter'));
+      }
+    }
     this.hud.update(dt);
     if (this.raceMsg > 0) this.raceMsg -= dt;
     this.updateHud();
@@ -952,7 +988,7 @@ export class Game {
       sense.noise = sense.here ? this.noise : 0;
       sense.slow = this.extraTime ? 1.7 : 1;
       this.surface.bump = null;
-      const res = this.surface.update(this.overlay ? 0 : dt, this.time, this.player.pos, focus, this.camera, this.frameQ);
+      const res = this.surface.update(this.overlay && this.overlay !== 'ending' ? 0 : dt, this.time, this.player.pos, focus, this.camera, this.frameQ);
       const bump = this.surface.bump as Surface['bump'];
       if (bump && this.mode === 'foot' && !this.overlay) this.knock(bump.from, bump.force);
       if (res.geyserLaunch && this.mode === 'foot' && !this.overlay) {
@@ -972,12 +1008,22 @@ export class Game {
         this.bean.squash(1.5);
         sfx.bounce();
       }
-      if (!this.overlay && !this.fade) this.stepTrials(dt);
+      if (!this.overlay && !this.fade) {
+        this.stepTrials(dt);
+        const e = this.surface.song?.update(dt, this.time, { foot: this.mode === 'foot', pos: this.player.pos, noise: this.noise });
+        if (e) this.songEvent(e);
+      }
       if (res.chime >= 0 && this.mode === 'foot') sfx.chime(res.chime);
       // the things in places finish what they are doing, even if you take off meanwhile
       if (!this.overlay) this.updateUses(dt);
     } else this.space.update(dt, this.time, this.camera);
-    const area: MusicArea = this.race.running ? 'race' : this.surface ? this.surface.def.id : 'space';
+    // behind the card the feast goes on
+    if (this.feast && this.overlay === 'ending') {
+      this.stepFeast(dt);
+      this.surface!.party!.view(this.feast.t, this.camera.position, _v2);
+      this.camera.lookAt(_v2);
+    }
+    const area: MusicArea = this.feast ? 'feast' : this.race.running ? 'race' : this.surface ? this.surface.def.id : 'space';
     setMusic(area);
     if (this.scope) {
       // through the telescope: the star system as seen from Pebble (without the race rings round it)
@@ -1407,6 +1453,43 @@ export class Game {
     say(msg);
   }
 
+  // ------------------------------------------------------------------ the giant's song
+
+  private songEvent(e: SongEvent): void {
+    const g = this.state.song;
+    const see = (c: SongEvent['clue']): void => {
+      if (!c || g.seen.includes(c)) return;
+      g.seen.push(c);
+      this.hud.toast(`📓 ${t('songNote')}`, 2.5);
+      sfx.discover();
+      this.save();
+    };
+    if (e.kind === 'ring') {
+      sfx.bell(e.note!);
+      see('bells');
+    } else if (e.kind === 'note') sfx.bell(e.note!);
+    else if (e.kind === 'seen') see(e.clue);
+    else if (e.kind === 'part') sfx.jewel(!!e.right);
+    else if (e.kind === 'fade') sfx.jewel(false);
+    else if (e.kind === 'wrong') {
+      sfx.snore();
+      const msg = t(`songWrong${e.right}`);
+      this.hud.toast(`💤 ${msg}`, 3.5);
+      say(msg);
+      this.save();
+    } else if (e.kind === 'solved') {
+      this.space.setSong(g);
+      this.shake = 1.5;
+      sfx.waking();
+      this.hud.toast(t('songSolved'), 4);
+      say(t('songSolved'));
+      this.songAfter = 7;
+      this.save();
+    }
+  }
+  /** Seconds until the giant's gift is spoken of. */
+  private songAfter = 0;
+
   // ------------------------------------------------------------------ the star trials
 
   private stepTrials(dt: number): void {
@@ -1764,6 +1847,7 @@ export class Game {
 
   private updateFoot(dt: number): void {
     if (this.scope) return this.updateScope(dt);
+    if (this.watch(dt)) return;
     const surf = this.surface!;
     const p = this.player;
     const s = this.state;
@@ -2161,7 +2245,10 @@ export class Game {
     const thing = surf.uses.find((u) => near(u.pos, u.r));
     const useThing = !!thing && (!echo || surf.ground(thing.pos, p.pos) < surf.ground(echo.stonePos, p.pos));
     if (geyser < 0) this.sensorProgress = 0;
-    if (npc) {
+    if (surf.party && near(surf.party.pos, 3)) {
+      prompt = `${use}${t(s.ended ? 'pFeastAgain' : 'pFeast')} 🏮`;
+      if (pressed) return this.startFeast();
+    } else if (npc) {
       prompt = `${use}${t('pTalk')}`;
       if (pressed) return this.talk(npc.id);
     } else if (surf.bench && near(surf.bench, 3.2)) {
@@ -2203,7 +2290,8 @@ export class Game {
         return this.board();
       }
     } else if (thing && useThing) {
-      prompt = `${use}${t(USE_PROMPT[thing.kind][0])} ${USE_PROMPT[thing.kind][1]}`;
+      const [ask, icon] = thing.kind === 'knock' && surf.song?.awake ? ['pGiant', '👋'] : USE_PROMPT[thing.kind];
+      prompt = `${use}${t(ask)} ${icon}`;
       if (pressed) this.useThing(thing);
     } else if (echo) {
       if (echo.def.high && !s.jetpack && pa < surf.alt(echo.stonePos) - 2) prompt = `🚀 ${t('needJet')}`;
@@ -2211,6 +2299,9 @@ export class Game {
         prompt = `${use}${t('pEcho')} 🔔`;
         if (pressed) this.listen(echo);
       }
+    } else if (surf.song?.bellNear(p.pos)) {
+      prompt = `${use}${t('pBell')} 🔔`;
+      if (pressed) for (const e of surf.song.ring(surf.song.bellNear(p.pos)!)) this.songEvent(e);
     } else if (surf.lamps.some((l) => near(l.pos, 2.4))) {
       const lamp = surf.lamps.find((l) => near(l.pos, 2.4))!;
       prompt = `${use}${t('pLamp')} 💡`;
@@ -2414,8 +2505,19 @@ export class Game {
       case 'knock':
         // one knock at a time: wait for the snore to finish
         if (u.t > 0) return;
+        if (surf.song?.awake) {
+          // awake: it tosses you up, just because it can
+          u.count++;
+          u.t = 0;
+          this.player.vy = 26;
+          this.player.onGround = false;
+          this.bean.squash(1.5);
+          sfx.bounce();
+          return;
+        }
+        if (surf.song && surf.song.wake >= 0) return;
         u.count++;
-        u.t = 3;
+        u.t = u.count % 3 === 0 ? 7 : 3;
         u.stage = 0;
         sfx.knock();
         return;
@@ -2451,7 +2553,8 @@ export class Game {
       if (u.t <= 0) continue;
       u.t = Math.max(0, u.t - dt);
       if (u.kind === 'knock') {
-        const since = 3 - u.t;
+        const eyeKnock = u.count % 3 === 0;
+        const since = (eyeKnock ? 7 : 3) - u.t;
         const body = u.parts.body;
         // half a second after the knock: a huge snore, its body swelling, snow shaken off the block
         if (u.stage === 0 && since > 0.5) {
@@ -2470,7 +2573,9 @@ export class Game {
         }
         const k = since > 0.5 ? Math.sin(Math.PI * clamp((since - 0.5) / 2.5, 0, 1)) : 0;
         body.scale.set(3.4 * (1 + 0.08 * k), 2.5 * (1 + 0.12 * k), 2.8 * (1 + 0.08 * k));
-        const open = u.count % 3 === 0 && since > 1 && since < 2.4;
+        const open = eyeKnock && since > 1 && since < 6.6;
+        const e = surf.song?.eye(open ? since - 1.2 : -1);
+        if (e) this.songEvent(e);
         u.parts.eye.visible = open;
         u.parts.lid.visible = !open;
       } else if (u.kind === 'sundisc') {
@@ -2544,6 +2649,138 @@ export class Game {
     beam.visible = true;
   }
 
+  // ================================================================== scenes to watch, and the end
+
+  /** The feast: seconds since the lantern was lit, and the captions still to come. */
+  private feast: { t: number; next: number } | null = null;
+  private watching = false;
+  /** The player looked away from the giant waking (it goes on). */
+  private lookedAway = false;
+
+  /** A scene the camera shows by itself (the giant waking, the feast). True while it does. */
+  private watch(dt: number): boolean {
+    const surf = this.surface!;
+    let on = false;
+    const skip = this.hit('use') || this.hit('jump');
+    if (this.feast) {
+      on = true;
+      this.stepFeast(dt);
+      surf.party!.view(this.feast.t, _v, _v2);
+      const g = surf.heightUnder(_v) + 1.5;
+      if (surf.alt(_v) < g) surf.globe.setAlt(_v, g);
+      if (skip && this.feast.t > 2.5 && this.feast.t < FEAST) this.feast.t = FEAST;
+    } else if (surf.song && !this.lookedAway && surf.song.shot(_v, _v2)) {
+      on = true;
+      if (skip && surf.song.wakeTime > 2.5) this.lookedAway = true;
+    }
+    if (on !== this.watching) {
+      this.watching = on;
+      if (!on && surf.song?.awake) {
+        // back in your own boots, looking up at the new moon
+        this.footYaw = this.yawTo(surf.moonDir(_v).multiplyScalar(40).add(this.player.pos));
+        this.footPitch = -0.1;
+      }
+      $('hud').classList.toggle('watching', on);
+      if (on) {
+        this.hud.prompt(null);
+        this.hud.scanRing(this.camera, null);
+        this.beam.visible = false;
+        this.fadeBean(1);
+      }
+    }
+    if (!on) return false;
+    this.camera.position.copy(_v);
+    this.camera.up.copy(this.frameUp);
+    this.camera.lookAt(_v2);
+    const t0 = this.feast ? this.feast.t : surf.song!.wakeTime;
+    this.hud.prompt(t0 > 2.5 && !this.overlay ? `${keyCap('E', 'X', this.input.device)}${t('feastSkip')}` : null);
+    this.safe = Math.max(this.safe, 0.5);
+    this.noise = 0;
+    const p = this.player;
+    p.vx = p.vz = p.vy = 0;
+    surf.globe.setAlt(p.pos, surf.groundAtP(p.pos, surf.alt(p.pos)));
+    this.bean.group.position.copy(p.pos);
+    this.bean.wave = !!this.feast;
+    this.bean.update(dt, 0, true, 0, false);
+    return true;
+  }
+
+  /** Every quest is done: the lantern stands by the pad. */
+  private readyFeast(): void {
+    this.surface?.addParty(false);
+    this.state.target = 'pebble';
+    this.hud.toast(`🏮 ${t('feastReady')}`, 5);
+    say(t('feastReady'));
+    this.save();
+  }
+
+  private startFeast(): void {
+    const surf = this.surface!;
+    const party = surf.party!;
+    this.state.ended = true;
+    this.save();
+    this.feast = { t: 0, next: 0 };
+    party.begin(this.state.finds);
+    if (surf.pip) surf.pip.group.visible = false;
+    this.player.pos.copy(party.stand);
+    this.carryFrame(this.player.pos);
+    this.footYaw = this.yawTo(party.pos);
+    this.bean.face(Math.sin(this.footYaw), Math.cos(this.footYaw));
+    sfx.medal();
+  }
+
+  private stepFeast(dt: number): void {
+    const f = this.feast!;
+    const surf = this.surface!;
+    f.t += dt;
+    surf.evening = Math.min(1, f.t / 4);
+    surf.party!.update(dt, this.time, f.t);
+    if (surf.party!.bang) sfx.burst();
+    const cap = captions(this.state)[f.next];
+    if (cap && f.t >= cap.at && f.t < FEAST) {
+      f.next++;
+      const text = t(cap.key, cap.vars);
+      this.hud.toast(text, 5.5);
+      say(text);
+    }
+    if (f.t >= FEAST && this.overlay !== 'ending') this.showCard();
+  }
+
+  /** The last page: what you have done, and what is still out there. */
+  private showCard(): void {
+    const s = this.state;
+    const n = QUESTS.pip.length + QUESTS.bolt.length;
+    const rows: [string, string, number, number][] = [
+      ['📜', 'endQuests', Math.min(n, s.npc.pip.i + s.npc.bolt.i), n],
+      ['🔎', 'endFinds', s.finds.length, SPECIES.length],
+      ['🔔', 'endStones', s.echoes.length, PLACES.length],
+      ['⭐', 'endTrials', TRIALS.filter((d) => s.trials[d.id] !== undefined).length, TRIALS.length],
+    ];
+    $('e-title').textContent = `🏮 ${t('endTitle')}`;
+    $('e-rows').innerHTML =
+      rows.map(([icon, key, a, b]) => `<div class="${a >= b ? 'full' : ''}">${icon} ${t(key)}<b>${a}/${b}</b></div>`).join('') +
+      `<div class="${s.song.done ? 'full' : ''}">🧊 ${t('endGiant')}<b>${s.song.done ? '🌙' : '💤'}</b></div>`;
+    $('e-close').textContent = t('endPlay');
+    this.hud.toast('', 0.01);
+    this.hud.prompt(null);
+    this.showOverlay('ending');
+    say(t('endTitle'));
+    sfx.quest();
+  }
+
+  /** Back to the game: the guests go home, the day comes back, the lantern stays lit. */
+  private endFeast(): void {
+    this.feast = null;
+    const surf = this.surface;
+    if (surf) {
+      surf.evening = 0;
+      surf.party?.clear();
+      if (surf.pip) surf.pip.group.visible = true;
+    }
+    this.bean.wave = false;
+    this.closeOverlay();
+  }
+
   /** Steps up to the Stargazer Dome's telescope: the view turns to the star system, starting on Dune. */
   private openScope(): void {
     const from = planetById('pebble').pos;
@@ -2573,12 +2810,14 @@ export class Game {
       this.space.cometAt(this.time, out);
       return out.addScaledVector(_w.copy(out).normalize(), 380);
     }
+    if (sight === 'stars') return out.copy(planetById('pebble').pos).addScaledVector(STARS_DIR, 6000);
     return out.copy(planetById(sight).pos);
   }
 
   private sightSize(i: number): number {
     const sight: Sight = SIGHTS[i];
     if (sight === 'comet') return 620;
+    if (sight === 'stars') return 1500;
     const p = planetById(sight);
     return p.radius * (sight === 'dune' ? 2.1 : 1.5);
   }
@@ -2588,7 +2827,8 @@ export class Game {
     if (!sc) return;
     const s = this.state;
     const sight: Sight = SIGHTS[sc.i];
-    const key = sight === 'dune' ? (questActive(s, 'p3') && !s.probe ? 'scopeDuneProbe' : s.hyperdrive ? 'scopeDuneOpen' : 'scopeDune') : sight === 'bloom' ? 'scopeBloom' : 'scopeComet';
+    if (sight === 'stars' && !s.song.seen.includes('stars')) this.songEvent({ kind: 'seen', clue: 'stars' });
+    const key = sight === 'stars' ? (s.song.done ? 'scopeStarsAwake' : 'scopeStars') : sight === 'dune' ? (questActive(s, 'p3') && !s.probe ? 'scopeDuneProbe' : s.hyperdrive ? 'scopeDuneOpen' : 'scopeDune') : sight === 'bloom' ? 'scopeBloom' : 'scopeComet';
     const text = t(key);
     $('scope-cap').textContent = text;
     $('scope-dots').innerHTML = SIGHTS.map((_x, k) => `<i${k === sc.i ? ' class="on"' : ''}></i>`).join('');
@@ -2717,7 +2957,10 @@ export class Game {
               // straight on to the next job
               const next = currentQuest(s, npc);
               if (next) this.talk(npc);
-              else this.closeOverlay();
+              else {
+                this.closeOverlay();
+                if (allDone(s) && !s.ended) this.readyFeast();
+              }
             },
           },
         ],
@@ -2845,6 +3088,8 @@ export class Game {
         const q = currentQuest(s, n.id);
         if (n.pos.distanceTo(pp) > 6) markers.push({ pos: lift(n.pos, 3.2), label: t(`${n.id}Name`), sub: '💬', color: n.id === 'pip' ? '#ff8c42' : '#3ddc97', target: !!q && (!s.npc[n.id].acc || questReady(s, n.id)) && !q.blocked?.(s) });
       }
+      const lamp = surf.party?.pos.distanceTo(pp) ?? 0;
+      if (lamp > 6 && (!s.ended || lamp < 60)) markers.push({ pos: lift(surf.party!.pos, 6), label: '🏮', color: '#ffb347', target: !s.ended });
       markers.push(...this.trialMarks());
       if (surf.bench && surf.bench.distanceTo(pp) > 5 && surf.bench.distanceTo(pp) < 40) markers.push({ pos: lift(surf.bench, 2.6), label: '🔧', color: '#ffc93c' });
       for (const g of surf.gears) if (!g.taken) markers.push({ pos: lift(g.group.position, 2.2), label: '⚙️', sub: `${Math.round(g.group.position.distanceTo(pp))} m`, color: '#ffd23f', target: true });
@@ -2876,8 +3121,8 @@ export class Game {
       const disc = surf.uses.find((u) => u.kind === 'sundisc' && u.stage > 0 && u.t > 0);
       const glass = disc && surf.places.find((pl) => pl.def.id === 'glassfield');
       if (glass) markers.push({ pos: lift(glass.centre, 6), label: '🔮', sub: `${Math.round(surf.placeDist(glass, pp))} m`, color: '#ffd23f', target: true });
-      // through the telescope: nothing on the ground is in view
-      if (this.scope) markers.length = 0;
+      // through the telescope, or watching a scene: nothing on the ground is pointed at
+      if (this.scope || this.watching) markers.length = 0;
       const rows: [string, string][] =
         dev === 'gamepad'
           ? [
@@ -3056,6 +3301,10 @@ export class Game {
         const npc = surf.npcs.find((n) => n.id === what);
         if (npc) pos = npc.pos;
         else if (what === 'bench') pos = surf.bench;
+        else if (what === 'lantern') {
+          pos = surf.party?.pos ?? null;
+          dist = 2;
+        }
         else if (what === 'gear') {
           pos = surf.gears.find((g) => !g.taken)?.group.position ?? null;
           dist = 1.6;
@@ -3425,6 +3674,15 @@ export class Game {
         this.trialPrev.copy(p);
         this.carryFrame(p);
       },
+      /** Another game's song, here and now. */
+      newSong: (seed: number) => {
+        this.state.song = { seed, seen: [], hints: 0, done: false, tries: 0 };
+        this.space.setSong(this.state.song);
+        this.enterSurface(this.surface!.def.id, 'landed');
+      },
+      /** The feast: seconds in, or null; and the guests round the lantern. */
+      feast: () => ({ t: this.feast?.t ?? null, guests: this.surface?.party?.guestCount ?? 0, lantern: this.surface?.party?.pos.toArray() ?? null, ended: this.state.ended, watching: this.watching }),
+      song: () => ({ ...(this.surface?.song?.view() ?? {}), state: { ...this.state.song }, moon: !!this.surface?.scene.getObjectByName('moon') }),
       lamps: () => this.surface?.lamps.map((l) => ({ pos: l.pos.toArray(), t: l.t, dist: this.surface!.ground(l.pos, this.player.pos) })) ?? [],
       me: () => ({ pos: this.player.pos.toArray(), alt: this.surface ? this.surface.alt(this.player.pos) : 0, onGround: this.player.onGround, fuel: this.player.jetFuel, noise: this.noise, stun: this.stun, knocks: this.knocks, scan: this.scanProgress, v: Math.hypot(this.player.vx, this.player.vz) }),
       /** World point `d` metres from a along the ground towards b (or away from it, d < 0). */

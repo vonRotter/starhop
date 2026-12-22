@@ -150,6 +150,18 @@ html, body {
 #scope-dots i.on { background: #bff6ff; }
 /* the ground's markers, prompts and panels make no sense through the telescope; toasts still show */
 #hud.scoping > :not(#toast) { visibility: hidden; }
+/* a scene to watch: only what is said, and the way past it */
+#hud.watching > :not(#toast):not(#prompt) { visibility: hidden; }
+#hud.watching #prompt { top: auto; bottom: 18px; left: auto; right: 18px; transform: none; font-size: 18px; padding: 5px 14px; }
+#hud.watching #toast { top: auto; bottom: 74px; }
+/* the card at the end leaves the feast in view */
+#ending { background: none; align-items: flex-end; padding-bottom: 4vh; }
+.panel.ending { background: rgba(255, 248, 236, 0.94); padding: 16px 30px 18px; }
+#e-rows { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 12px; margin-bottom: 14px; }
+#e-rows div { background: #fff; border-radius: 16px; padding: 6px 14px; font-size: 17px; font-weight: 600; }
+#e-rows b { display: block; font-size: 24px; }
+#e-rows .full { background: #fff1c2; }
+#title.finished h1::after { content: '⭐'; font-size: 0.6em; margin-left: 0.15em; vertical-align: 0.25em; }
 #fade {
   position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; display: flex;
   align-items: center; justify-content: center;
@@ -274,3 +286,8 @@ button:disabled { opacity: 0.4; }
 
 .hint { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
 .find.unknown button.small { margin-top: 6px; font-size: 14px; padding: 4px 10px; }
+
+.song .saw { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-weight: 700; }
+.song .note { width: 38px; height: 38px; }
+.song .dots { display: inline-flex; flex-direction: column; align-items: center; margin: 0 8px; }
+.song .dots i { font-style: normal; font-size: 26px; line-height: 14px; letter-spacing: 2px; }

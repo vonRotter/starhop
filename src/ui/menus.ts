@@ -2,10 +2,11 @@ import { t } from '../core/i18n';
 import { NODE_COUNT, PLANETS, SPECIES, type PlanetId, type ResourceId } from '../game/planets';
 import { placesOn } from '../game/places';
 import { MINDS } from '../game/behave';
+import { NOTES, songHints, songOf, songPic, type Sign } from '../game/mystery';
 import { TRIALS } from '../game/trials';
 import { NPC_HOME, QUESTS, RACE_MEDALS, RECIPES, canAfford, owns, questDone, type GameState, type NpcId, type Recipe } from '../game/state';
 
-export type LogTab = 'quests' | 'finds' | 'planets' | 'gear';
+export type LogTab = 'quests' | 'finds' | 'planets' | 'gear' | 'song';
 
 const css = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
 const RES_ICON: Record<ResourceId, string> = { crystal: '💎', ice: '🧊', fruit: '⭐' };
@@ -79,6 +80,29 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
       html += `<div class="find">${img(r)}${RES_ICON[r]} ${t(r)} · ${s.inv[r]}<small>${t(`uses${cap(r)}`)}</small></div>`;
     }
     return html + '</div>';
+  }
+  if (tab === 'song') {
+    const g = s.song;
+    const song = songOf(g.seed);
+    const im = (k: Sign | number, alt: string): string => `<img class="note" src="${songPic(k)}" alt="${alt}">`;
+    const where: Record<string, string> = { bells: '🧊', sun: '🔮', flower: '🌸', snow: '👁️', stars: '🔭' };
+    let html = `<div class="qcard song"><h3>🎵 ${t('songTitle')}</h3>`;
+    if (g.done) html += `<div>🌙 ${t('songAwake')}</div>`;
+    for (const k of g.seen) {
+      const pics2 =
+        k === 'bells' ? ''
+        : k === 'stars' ? (['flower', 'snow', 'sun'] as Sign[]).map((x) => `<span class="dots">${im(x, x)}<i>${'•'.repeat(song.order.indexOf(x) + 1)}</i></span>`).join('')
+        : `${im(k, k)}<b>:</b>${song.parts[k].map((n) => im(n, NOTES[n].shape)).join('')}`;
+      html += `<div class="saw">${where[k]} ${t(`songSaw_${k}`)} ${pics2}</div>`;
+    }
+    html += '</div>';
+    if (!g.done) {
+      const h = songHints(g);
+      const n = Math.min(g.hints, h.length);
+      for (const x of h.slice(0, n)) html += `<p class="hint">💡 ${t(x)}</p>`;
+      if (n < h.length) html += `<button class="small" data-songhint="1">💡 ${t(n ? 'songMore' : 'hint')}</button>`;
+    }
+    return html;
   }
   if (tab === 'planets') {
     let html = '';

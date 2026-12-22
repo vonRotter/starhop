@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { t } from '../core/i18n';
-import { NPC_HOME, QUESTS, currentQuest, questReady, type GameState, type NpcId } from '../game/state';
+import { NPC_HOME, QUESTS, allDone, currentQuest, questReady, type GameState, type NpcId } from '../game/state';
 import type { ResourceId } from '../game/planets';
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
@@ -97,6 +97,7 @@ export class Hud {
       // nothing accepted: point at whoever has a job
       if (currentQuest(s, 'pip')) html = `<h4>${t('questNew')}</h4><div class="obj">💬 ${t('talkToPip')}</div>`;
       else if (currentQuest(s, 'bolt') && s.visited.includes('bloom')) html = `<h4>${t('questNew')}</h4><div class="obj">💬 ${t('talkToBolt')}</div>`;
+      else if (allDone(s) && !s.ended) html = `<h4>${t('feastTitle')}</h4>${s.where !== 'pebble' ? `<div class="obj go">🚀 ${t('oFlyTo', { p: t('pebble') })}</div>` : ''}<div class="obj">🏮 ${t('feastGo')}</div>`;
       else if (!currentQuest(s, 'bolt')) html = `<h4>★</h4><div class="obj">${t('allQuestsDone')}</div>`;
       else html = `<h4>${t('questNew')}</h4><div class="obj">💬 ${t('talkToBolt')}</div>`;
     }
