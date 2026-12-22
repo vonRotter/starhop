@@ -80,6 +80,7 @@ await play(swapped);
 await wait(3.5);
 v = await song();
 check(v.lit.join() === 'false,false,true', 'right parts in the wrong order: only the one in its place stays lit', v.lit.join());
+check(v.gold.join() === 'false,false,true', 'and only that one turns gold', v.gold.join());
 check(/One jewel/.test((await k.info()).toast ?? ''), 'and it says how many', (await k.info()).toast);
 check(JSON.stringify((await k.info()).inv) === JSON.stringify(inv), 'a wrong try costs nothing');
 check((await song()).state.tries === 2, 'two tries so far');

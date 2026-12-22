@@ -401,7 +401,7 @@ export class SongPlace {
     const front = this.at(f, 0, 12);
     this.song.parts.sun.forEach((n, i) => {
       const p = this.at(f, (i - 1) * 3.4, -10.5 - (i === 1 ? 0.8 : 0));
-      const m = mesh(sharedGeo('songGlass', () => faceted(new THREE.CylinderGeometry(0.75, 1.15, 5.4, 6).translate(0, 2.4, 0))), toon(0x3a3048, { transparent: true, opacity: 0.92, rough: 0.15 }));
+      const m = mesh(sharedGeo('songGlass', () => faceted(new THREE.CylinderGeometry(0.75, 1.15, 5.4, 6).translate(0, 2.4, 0))), toon(0x3a3048, { transparent: true, opacity: 0.92, rough: 0.15 }).clone());
       m.castShadow = true;
       this.stand(m, p, front);
       const g = this.surf.globe;
@@ -482,7 +482,7 @@ export class SongPlace {
     for (let i = 0; i < 3; i++) {
       const p = face(5.4, (i - 1) * 3, 0);
       g.setAlt(p, g.heightAt(f.d) + 9 + (i === 1 ? 0.8 : 0));
-      const m = mesh(sharedGeo('jewel', () => faceted(new THREE.OctahedronGeometry(0.8).scale(1, 1.2, 0.7))), toon(0x4a4668, { rough: 0.2 }));
+      const m = mesh(sharedGeo('jewel', () => faceted(new THREE.OctahedronGeometry(0.8).scale(1, 1.2, 0.7))), toon(0x4a4668, { rough: 0.2 }).clone());
       this.stand(m, p, look);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd23f, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       glow.scale.setScalar(5);
@@ -740,6 +740,7 @@ export class SongPlace {
       rung: [...this.rung],
       judging: !!this.verdict,
       lit: this.jewels.map((j) => j.glow.visible),
+      gold: this.jewels.map((j) => (j.m.material as THREE.MeshStandardMaterial).color.getHex() === 0xffd23f),
       eye: this.eyeSprites.map((s) => s.visible),
       sung: this.bubble.map((s) => s.visible),
       glass: this.glass.map((g) => g.s.visible),
