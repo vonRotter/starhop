@@ -1746,8 +1746,8 @@ export class Surface {
     const k = Math.max(this.evening, biomeBlend(this.def.id, up).outer);
     if (Math.abs(k - this.dusk) < 0.002) return;
     this.dusk = k;
-    this.dim = 0.45 * k;
-    // (lighter at the feast, so the guests' faces show)
+    // (at the feast the fill light grows instead: the camera sees the guests from their shaded side)
+    this.dim = (this.evening > 0 ? -0.9 : 0.45) * k;
     this.sun.intensity = lerp(2.2, this.evening > 0 ? 1.7 : 0.8, k);
     const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
     (u.uTop.value as THREE.Color).copy(this.skyTop).lerp(DUSK_TOP, k);

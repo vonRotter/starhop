@@ -437,6 +437,7 @@ export class Game {
         const h = songHints(g);
         g.hints = Math.min(g.hints + 1, h.length);
         this.renderLogPanel();
+        $('log-body').scrollTop = 1e6; // the new one is the last
         say(t(h[g.hints - 1]));
         this.save();
         $('log-close').focus({ preventScroll: true });
@@ -545,8 +546,17 @@ export class Game {
       if (!n) return;
       list[(cur < 0 ? 0 : cur + d + n) % n].focus();
     };
-    if (i.pressed('menuUp') || i.pressed('menuLeft')) move(-1);
-    if (i.pressed('menuDown') || i.pressed('menuRight')) move(1);
+    // up and down read on through a log page that is longer than the panel; at its end they move
+    // on to the next button, as left and right always do
+    const read = (d: number): boolean => {
+      const body = $('log-body');
+      const room = d > 0 ? body.scrollHeight - body.clientHeight - body.scrollTop : body.scrollTop;
+      if (this.overlay !== 'log' || room < 2) return false;
+      body.scrollTop += d * 110;
+      return true;
+    };
+    if (i.pressed('menuLeft') || (i.pressed('menuUp') && !read(-1))) move(-1);
+    if (i.pressed('menuRight') || (i.pressed('menuDown') && !read(1))) move(1);
     // Enter on a focused button clicks natively; the gamepad's A needs a nudge
     if (i.pressed('confirm') && i.device === 'gamepad') (document.activeElement as HTMLButtonElement | null)?.click?.();
     if (i.pressed('back') && this.overlay === 'options') this.closeOptions();
@@ -3028,7 +3038,8 @@ export class Game {
       } else {
         const surf = this.surface!;
         alt = surf.alt(ship.pos) - surf.heightUnder(ship.pos);
-        markers.push({ pos: this.padPoint(0, 0, PAD_TOP + 2), label: '🛬', sub: t('landHere'), color: '#ffd23f', target: s.target === surf.def.id });
+        // (not while the clock runs through the seven rings: only the next ring counts then)
+        if (!surf.trials.arches?.running) markers.push({ pos: this.padPoint(0, 0, PAD_TOP + 2), label: '🛬', sub: t('landHere'), color: '#ffd23f', target: s.target === surf.def.id });
         if (surf.probe && !surf.probe.taken) markers.push({ pos: surf.lift(surf.probe.group.position, 2), label: '📡', sub: t('probe'), color: '#ff5d73' });
         for (const m of this.trialMarks()) markers.push(m);
         this.hud.status(this.lander ? `${this.lander.good ? '' : '!'}⬇ ${Math.max(0, this.lander.down).toFixed(1)}   ↔ ${this.lander.side.toFixed(1)} m/s` : this.dents > 0 ? `!💥 ${this.dents}/3` : null);
@@ -3074,6 +3085,7 @@ export class Game {
       else if (this.mode === 'air' && !this.autoLand && this.takeoff <= 0 && this.overPerch()) this.hud.prompt(`${k('L', 'X')}${t('perchLand')} 🛬`, true);
       else if (autoHint) this.hud.prompt(`${k('Z', 'B')}${t('autoTo', { p: t(s.target) })}`, true);
       else if (this.mode === 'space') this.hud.prompt(null);
+      else if (this.surface?.trials.arches?.running) this.hud.prompt(null); // it would hide the next ring
       else if (!this.autoLand && this.takeoff <= 0 && alt !== null && alt < 70) this.hud.prompt(`${k('L', 'X')}${t('cLand')}`, true);
       else this.hud.prompt(null);
       this.hud.scanRing(this.camera, null);

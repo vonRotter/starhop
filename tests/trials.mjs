@@ -159,6 +159,25 @@ if (want('arches')) {
   if (process.env.DBG) for (const x of b.slice(0, 2)) console.log(x.trail.filter((_, i) => i % 30 === 0).slice(0, 60).join(' '));
   const c = await tries('arches', 'practised', 6, arches, { boost: true });
   note(`with boost on the straights: ${fmt(c.map((x) => x.t))}; dents ${c.map((x) => x.dents).join(' ')}`);
+  // on screen: through the first ring from above, so that the second lies low, by the speed panel
+  await page.evaluate(() => {
+    const sh = window.__sh;
+    const r = sh.trials().rings[0];
+    sh.flyFrom(r.pos.map((x, i) => x - r.n[i] * 30), 18, r.pos, 20);
+    sh.sim(4, () => sh.trials().list.find((x) => x.id === 'arches').running);
+  });
+  await page.waitForTimeout(400);
+  const seen = await page.evaluate(() => {
+    const box = (e) => e.getBoundingClientRect();
+    const dots = [...document.querySelectorAll('.marker.target')].filter((e) => e.style.display !== 'none').map((e) => box(e.querySelector('.dot')));
+    const under = (d, sel) => {
+      const b = box(document.querySelector(sel));
+      const [x, y] = [(d.left + d.right) / 2, (d.top + d.bottom) / 2];
+      return x > b.left && x < b.right && y > b.top && y < b.bottom;
+    };
+    return { n: dots.length, hidden: dots.some((d) => under(d, '#flight') || under(d, '#controls')), prompt: document.querySelector('#prompt').classList.contains('on') };
+  });
+  check(seen.n === 1 && !seen.hidden && !seen.prompt, 'one pointer, to the next ring, with nothing over it', JSON.stringify(seen));
   // dents
   const crash = await page.evaluate(() => {
     const sh = window.__sh;

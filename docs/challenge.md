@@ -91,9 +91,9 @@ player turns it on.
 
 | Trial | What it asks | Gold |
 | --- | --- | --- |
-| The hopping stones (Pebble) | Low gravity: timing jumps | 9 s |
+| The sinking stones (Pebble) | Low gravity: timing jumps | 9 s |
 | The falling stones (Bloom's cave) | Reading a rhythm: the shadow, then the stone | 4 s |
-| The arches (Bloom) | Flying low by hand | 17 s |
+| The seven rings (Bloom) | Flying low by hand | 17 s |
 | The breaking ice (Frost) | Jetpack: fuel against distance; or one bold leap | 16 s |
 | The perch (Frost) | Landing by hand: short pushes | 9 s |
 | The heavy ground (Dune) | High gravity: short jumps over rolling stones | 9 s |

@@ -153,7 +153,8 @@ html, body {
 /* a scene to watch: only what is said, and the way past it */
 #hud.watching > :not(#toast):not(#prompt) { visibility: hidden; }
 #hud.watching #prompt { top: auto; bottom: 18px; left: auto; right: 18px; transform: none; font-size: 18px; padding: 5px 14px; }
-#hud.watching #toast { top: auto; bottom: 74px; }
+/* up in the sky, so that it never lies over who is dancing */
+#hud.watching #toast { top: 5%; background: rgba(38, 26, 78, 0.62); padding: 6px 22px; border-radius: 999px; font-size: 28px; }
 /* the card at the end leaves the feast in view */
 #ending { background: none; align-items: flex-end; padding-bottom: 4vh; }
 .panel.ending { background: rgba(255, 248, 236, 0.94); padding: 16px 30px 18px; }
@@ -179,6 +180,10 @@ html, body {
   box-shadow: 0 8px 0 rgba(43, 35, 64, 0.3); text-align: center;
 }
 .panel.wide { width: 720px; max-height: 86vh; overflow: auto; text-align: left; }
+/* the log: tabs and Close stay put, the page between them scrolls */
+#log .panel { display: flex; flex-direction: column; overflow: hidden; }
+#log-body { overflow: auto; flex: 1 1 auto; min-height: 0; margin-bottom: 12px; }
+#log .tabs, #log .menu { flex: none; }
 .panel.title { background: rgba(255, 248, 236, 0.94); }
 h1 { margin: 0; font-size: 76px; letter-spacing: 3px; color: var(--coral); text-shadow: 0 5px 0 rgba(43, 35, 64, 0.2); }
 h1 span { color: var(--sky); }

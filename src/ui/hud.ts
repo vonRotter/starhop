@@ -134,8 +134,11 @@ export class Hud {
     if (shown && el.textContent !== shown) el.textContent = shown;
   }
 
+  private flying = false;
+
   flight(on: boolean, speed = 0, boost = 0, alt: number | null = null, target = '', auto = false): void {
     $('flight').classList.toggle('on', on);
+    this.flying = on;
     if (!on) return;
     $('fl-speed-l').textContent = t('speed');
     $('fl-boost-l').textContent = t('boost');
@@ -166,7 +169,11 @@ export class Hud {
     if (html === this.lastControls) return;
     this.lastControls = html;
     $('controls').innerHTML = html;
+    this.controlsAt = null;
   }
+
+  /** Left and top edge of the list of keys (measured again when it or the window changes). */
+  private controlsAt: { left: number; top: number; w: number; h: number } | null = null;
 
   reticle(on: boolean): void {
     $('reticle').classList.toggle('on', on);
@@ -202,6 +209,12 @@ export class Hud {
     }
     const w = window.innerWidth;
     const h = window.innerHeight;
+    if (!this.controlsAt || this.controlsAt.w !== w || this.controlsAt.h !== h) {
+      const b = $('controls').getBoundingClientRect();
+      // (not on screen just now: nothing to keep clear of, and measured again next time)
+      this.controlsAt = b.width ? { left: b.left, top: b.top, w, h } : null;
+    }
+    const keys = this.controlsAt;
     for (let i = 0; i < this.markerPool.length; i++) {
       const el = this.markerPool[i];
       const m = list[i];
@@ -234,7 +247,11 @@ export class Hud {
         // keep clear of the panels at the top and bottom of the screen
         x = 0.5 + Math.max(-0.45, Math.min(0.45, dx));
         y = 0.5 + Math.max(-0.36, Math.min(0.24, dy));
+        // and beside the list of keys, not behind it
+        if (keys && x * w > keys.left - 26 && y * h > keys.top - 30) x = (keys.left - 26) / w;
       }
+      // where you are going is never hidden behind the speed panel at the bottom
+      if (m.target && this.flying && y > 0.72 && Math.abs(x - 0.5) * w < 175) y = 0.72;
       el.className = `marker${m.target ? ' target' : ''}${off ? ' edge' : ''}${m.over ? ' over' : ''}`;
       el.dataset.x = String(Math.round(x * w));
       el.dataset.y = String(Math.round(y * h));
