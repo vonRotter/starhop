@@ -27,6 +27,7 @@ const S: Record<string, [string, string]> = {
   yesNew: ['Yes, start over', 'Ja, start på nytt'],
   no: ['No', 'Nei'],
   voiceOn: ['Read aloud: on', 'Lese høyt: på'],
+  voiceNone: ['Read aloud: no English voice on this device', 'Lese høyt: ingen norsk stemme på denne enheten'],
   voiceOff: ['Read aloud: off', 'Lese høyt: av'],
   paused: ['Paused', 'Pause'],
   resume: ['Play', 'Spill'],

@@ -6,7 +6,7 @@ import { Input, type Action, type FlightInput, type FootInput } from '../core/in
 import { clamp, dampFactor, rand } from '../core/math';
 import { makeComposer, skyEnvironment, type Composer } from '../core/look';
 import { COLORS, RIM, liteSwap } from '../core/palette';
-import { say, setVoice, stopVoice, voiceOn } from '../core/voice';
+import { hasVoice, say, setVoice, stopVoice, voiceOn } from '../core/voice';
 import { Hud, keyCap, RES_ICON, type Marker } from '../ui/hud';
 import { itemName, renderCraft, renderLog, type LogTab } from '../ui/menus';
 import { portraits, thumbnails } from '../ui/thumbs';
@@ -495,7 +495,7 @@ export class Game {
     $('c-close').textContent = t('close');
     if (this.overlay === 'craft') this.renderCraftPanel();
     for (const id of ['t', 'p']) {
-      $(`${id}-voice`).textContent = voiceOn() ? t('voiceOn') : t('voiceOff');
+      $(`${id}-voice`).textContent = !voiceOn() ? t('voiceOff') : hasVoice() ? t('voiceOn') : t('voiceNone');
       $(`${id}-voice`).classList.toggle('on', voiceOn());
       $(`${id}-en`).classList.toggle('on', getLang() === 'en');
       $(`${id}-no`).classList.toggle('on', getLang() === 'no');

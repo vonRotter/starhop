@@ -30,16 +30,25 @@ export function voiceOn(): boolean {
   return enabled;
 }
 
+function pick(): SpeechSynthesisVoice | null {
+  if (!voices.length) loadVoices();
+  const re = getLang() === 'no' ? /^(nb|no|nn)(-|$)/i : /^en(-|$)/i;
+  const list = voices.filter((v) => re.test(String(v.lang).replace('_', '-')));
+  return list.find((v) => v.localService) ?? list[0] ?? null;
+}
+
+/** Is there a voice here for the game's language? (Without one it stays quiet, and the menu says so.) */
+export function hasVoice(): boolean {
+  return 'speechSynthesis' in window && !!pick();
+}
+
 /** Speak a line (replacing whatever is being said). Returns true if it spoke. */
 export function say(text: string, { pitch = 1, rate = 0.95 } = {}): boolean {
   if (!enabled || !text) return false;
   if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return false;
   try {
-    if (!voices.length) loadVoices();
     const no = getLang() === 'no';
-    const re = no ? /^(nb|no|nn)(-|$)/i : /^en(-|$)/i;
-    const list = voices.filter((v) => re.test(String(v.lang).replace('_', '-')));
-    const voice = list.find((v) => v.localService) ?? list[0] ?? null;
+    const voice = pick();
     if (!voice) return false;
     const u = new SpeechSynthesisUtterance(clean(text, no));
     u.lang = voice.lang;
