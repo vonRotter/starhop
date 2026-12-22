@@ -7,7 +7,7 @@ export type NpcId = 'pip' | 'bolt';
 export const NPC_HOME: Record<NpcId, PlanetId> = { pip: 'pebble', bolt: 'bloom' };
 
 export type UpgradeId = 'boost' | 'tank' | 'suit' | 'superjet';
-export type PaintId = 'coral' | 'sky' | 'mint' | 'grape' | 'sun' | 'gold' | 'nebula';
+export type PaintId = 'coral' | 'sky' | 'mint' | 'grape' | 'sun' | 'gold' | 'nebula' | 'starlight';
 export type HatId = 'none' | 'antenna' | 'visor' | 'radar' | 'welder' | 'halo';
 
 /** Hat ids before the gear became science fiction (milestone 2 saves). */
@@ -56,6 +56,8 @@ export interface GameState {
    * Bloom only. Added to the count so an old save never loses what its tracker showed.
    */
   credit: Record<string, number>;
+  /** Best times in the star trials (seconds), by trial. */
+  trials: Record<string, number>;
 }
 
 export function newState(): GameState {
@@ -88,6 +90,7 @@ export function newState(): GameState {
     echoes: [],
     lands: [],
     credit: {},
+    trials: {},
   };
 }
 
@@ -113,6 +116,7 @@ export function migrate(raw: Record<string, unknown>): GameState | null {
     inv: { ...base.inv, ...(s.inv ?? {}) },
     npc: { pip: { ...base.npc.pip, ...(s.npc?.pip ?? {}) }, bolt: { ...base.npc.bolt, ...(s.npc?.bolt ?? {}) } },
     credit: { ...(s.credit ?? {}) },
+    trials: { ...(s.trials ?? {}) },
   } as GameState;
   // Saves from before quest counts followed the planet: "scan 3 creature kinds on Bloom" used to
   // count kinds from every planet. If that quest is under way, keep the kinds from elsewhere that
@@ -389,6 +393,7 @@ export const PAINT_COLORS: Record<PaintId, number> = {
   sun: 0xffc93c,
   gold: 0xffd23f,
   nebula: 0x6a4cff,
+  starlight: 0xf4f0ff,
 };
 
 export const RECIPES: Recipe[] = [

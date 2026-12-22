@@ -124,6 +124,49 @@ export const sfx = {
   sunDisc: () => {
     [523, 659, 784, 988, 1175].forEach((f, i) => tone(f, 0.5, 'sine', 0.16, 0, i * 0.12));
   },
+  /** A small creature pricks up its ears. */
+  perk: () => tone(880, 0.16, 'sine', 0.2, 520),
+  /** Something round rolls off. */
+  roll: () => noise(0.7, 0.22, 700, 220),
+  hop: () => tone(420, 0.2, 'triangle', 0.22, 260),
+  /** Out of breath. */
+  puff: () => {
+    noise(0.18, 0.12, 900, 500);
+    noise(0.18, 0.12, 900, 500);
+    tone(300, 0.2, 'sine', 0.12, -60, 0.1);
+  },
+  ray: () => {
+    [392, 494, 587, 740].forEach((f, i) => tone(f, 0.4, 'sine', 0.12, 40, i * 0.09));
+  },
+  /** Claws rattling: a warning. */
+  rattle: () => {
+    for (let i = 0; i < 7; i++) tone(i % 2 ? 1500 : 1150, 0.05, 'square', 0.08, 0, i * 0.09);
+  },
+  stuck: () => {
+    tone(160, 0.18, 'square', 0.14, -50);
+    tone(700, 0.5, 'sine', 0.12, -300, 0.12);
+  },
+  lamp: () => {
+    tone(523, 0.5, 'sine', 0.16, 130);
+    tone(1046, 0.6, 'sine', 0.08, 0, 0.12);
+  },
+  moth: () => tone(988, 0.4, 'sine', 0.12, 90),
+  mothLow: () => {
+    [988, 1175, 1480].forEach((f, i) => tone(f, 0.5, 'sine', 0.13, 0, i * 0.1));
+  },
+  /** Ice giving way. */
+  crack: () => {
+    noise(0.12, 0.25, 2600, 1200);
+    noise(0.35, 0.2, 900, 300);
+  },
+  /** A stone hitting the floor. */
+  drop: () => {
+    tone(110, 0.2, 'triangle', 0.3, -50);
+    noise(0.2, 0.22, 700, 250);
+  },
+  star: () => {
+    [784, 988, 1318].forEach((f, i) => tone(f, 0.35, 'triangle', 0.16, 0, i * 0.09));
+  },
   /** An old engine trying to start. */
   sputter: () => {
     for (let i = 0; i < 5; i++) tone(90 + i * 12, 0.08, 'square', 0.1, 20, i * 0.11);

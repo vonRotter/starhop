@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { couch, mountBackButton } from '../couch';
 import { setHum, setMusic, setMusicOn, sfx, unlockAudio, type MusicArea } from '../core/audio';
 import { getLang, onLangChange, setLang, t, type Lang } from '../core/i18n';
-import { Input } from '../core/input';
+import { Input, type Action, type FlightInput, type FootInput } from '../core/input';
 import { clamp, dampFactor, rand } from '../core/math';
 import { makeComposer, skyEnvironment, type Composer } from '../core/look';
 import { COLORS, RIM, liteSwap } from '../core/palette';
@@ -18,7 +18,9 @@ import { AIR_FLIGHT, SPACE_FLIGHT, Ship, type FlightParams } from './ship';
 import { Space } from './space';
 import { Globe } from './globe';
 import { BIOMES } from './biomes';
-import { CEILING, Surface, type PlaceUse, type Placed, type ResourceNode, type Scannable } from './surface';
+import { Lander } from './lander';
+import { PERCH_RING, TRIALS, type TrialEvent } from './trials';
+import { CEILING, Surface, type Creature, type PlaceUse, type Placed, type ResourceNode, type Scannable } from './surface';
 import {
   NPC_HOME,
   PAINT_COLORS,
@@ -73,6 +75,31 @@ const BEAN_SCALE = 1.4;
 const PAD_TOP = 0.37;
 /** How deep the astronaut's feet hang when swimming (the water comes up to the chest). */
 const SWIM_DEPTH = 0.8;
+
+/** What a test's simulated player holds down (map to the same controls as the keys). */
+export interface BotOut {
+  /** Walk: ahead and to the right of the view, -1..1; or towards a world point. */
+  mx?: number;
+  my?: number;
+  to?: number[];
+  away?: boolean;
+  run?: boolean;
+  jump?: boolean;
+  use?: boolean;
+  scan?: boolean;
+  /** Flight. */
+  pitch?: number;
+  yaw?: number;
+  roll?: number;
+  thr?: number;
+  boost?: boolean;
+  land?: boolean;
+  slide?: boolean;
+}
+
+/** How fast the ship must hit the ground, or something on it, to be dented (m/s). */
+const DENT_DOWN = 15;
+const DENT_SPEED = 18;
 
 interface Fade {
   t: number;
@@ -180,6 +207,28 @@ export class Game {
   /** Simulated seconds (all substeps), for tests that wait by game time. */
   private simTime = 0;
   /** Looking through the Stargazer Dome's telescope: which sight, and where the view points and how far it zooms. */
+  /** Seconds the astronaut is still reeling from a knock, and how long before the next one counts. */
+  private stun = 0;
+  private safe = 0;
+  /** Dents in the ship: hard knocks while flying low. The third one makes it land. */
+  private dents = 0;
+  private dentCool = 0;
+  /** The ship has had enough and is setting down whether you like it or not. */
+  private limping = false;
+  /** Setting down by hand on the Perch. */
+  private lander: Lander | null = null;
+  private readonly trialPrev = new THREE.Vector3();
+  /** While the word that the jetpack does not work here stays up. */
+  private noJetFor = 0;
+  /** How loud the astronaut is right now (see Sense in behave.ts). */
+  private noise = 0;
+  /** The "Extra time" setting: warnings last longer. */
+  private extraTime = false;
+  private denyTick = 0;
+  /** Tests: a player made of code, asked for its controls each step. */
+  private bot: ((t: number) => BotOut | null | undefined) | null = null;
+  private botNow: BotOut | null = null;
+  private botWas: BotOut | null = null;
   private scope: { i: number; dir: THREE.Vector3; fov: number; stick: number } | null = null;
   private readonly scopeCam = new THREE.PerspectiveCamera(40, 1, 1, 40000);
 
@@ -222,6 +271,7 @@ export class Game {
     this.input.stickSens = Number(loadSetting('stick')) || 1;
     const q = loadSetting('quality');
     this.quality = q === 'medium' || q === 'low' ? q : 'high';
+    this.extraTime = loadSetting('extra') === '1';
     this.musicOn = loadSetting('music') !== '0';
     setMusicOn(this.musicOn);
     this.applyQuality();
@@ -353,6 +403,12 @@ export class Game {
       this.applyQuality();
       this.refreshTexts();
     });
+    $('o-extra').addEventListener('click', () => {
+      this.extraTime = !this.extraTime;
+      saveSetting('extra', this.extraTime ? '1' : '0');
+      this.refreshTexts();
+      say(`${$('o-extra').textContent}. ${t('optExtraWhat')}`);
+    });
     $('o-music').addEventListener('click', () => {
       this.musicOn = !this.musicOn;
       saveSetting('music', this.musicOn ? '1' : '0');
@@ -370,6 +426,16 @@ export class Game {
         this.renderLogPanel();
       }),
     );
+    $('log-body').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-hint]');
+      if (!b) return;
+      sfx.click();
+      const id = b.dataset.hint!;
+      this.hints.add(id);
+      this.renderLogPanel();
+      say(t(`hint_${id}`));
+      $('log-close').focus({ preventScroll: true });
+    });
     document.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => sfx.click()));
   }
 
@@ -407,6 +473,8 @@ export class Game {
     $('o-stick').textContent = t('optStick', { v: dots(this.input.stickSens) });
     $('o-quality').textContent = t('optQuality', { v: t(this.quality === 'high' ? 'qHigh' : this.quality === 'medium' ? 'qMedium' : 'qLow') });
     $('o-music').textContent = t('optMusic', { v: this.musicOn ? t('on') : t('off') });
+    $('o-extra').textContent = t('optExtra', { v: this.extraTime ? t('on') : t('off') });
+    $('o-extra-what').textContent = t('optExtraWhat');
     $('c-title').textContent = `🔧 ${t('benchTitle')}`;
     $('c-close').textContent = t('close');
     if (this.overlay === 'craft') this.renderCraftPanel();
@@ -534,7 +602,7 @@ export class Game {
     const s = this.state;
     const paint = this.ship.model.paint;
     paint.color.setHex(PAINT_COLORS[s.paint] ?? PAINT_COLORS.coral);
-    paint.emissive.setHex(s.paint === 'gold' ? 0x403000 : s.paint === 'nebula' ? 0x1a0c60 : 0x000000);
+    paint.emissive.setHex(s.paint === 'gold' ? 0x403000 : s.paint === 'nebula' ? 0x1a0c60 : s.paint === 'starlight' ? 0x3a3470 : 0x000000);
     this.bean.setHat(s.hat);
     const tune = (b: FlightParams): FlightParams => ({
       ...b,
@@ -547,8 +615,11 @@ export class Game {
     this.ship.params = this.surface ? this.airParams : this.spaceParams;
   }
 
+  /** Hints asked for in the log since the game was opened. */
+  private readonly hints = new Set<string>();
+
   private renderLogPanel(): void {
-    $('log-body').innerHTML = renderLog(this.state, this.logTab, this.logTab === 'finds' ? thumbnails(this.renderer) : {});
+    $('log-body').innerHTML = renderLog(this.state, this.logTab, this.logTab === 'finds' ? thumbnails(this.renderer) : {}, this.hints);
     document.querySelectorAll<HTMLButtonElement>('#log .tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === this.logTab));
   }
 
@@ -708,6 +779,13 @@ export class Game {
     this.stormPhase = '';
     this.surface = surf;
     surf.markPlaces(s.places, s.echoes);
+    surf.onSound = (name, dist) => {
+      if (dist < 30 && this.mode === 'foot') sfx[name]();
+    };
+    this.stun = this.safe = this.noise = 0;
+    this.dents = this.dentCool = 0;
+    this.limping = false;
+    this.lander = null;
     surf.scene.userData.env = this.envFor(id);
     surf.scene.environmentIntensity = 0.55;
     RIM.color.value.set(def.skyHorizon);
@@ -821,6 +899,10 @@ export class Game {
   }
 
   step(dt: number, render = true): void {
+    if (this.bot) {
+      this.botWas = this.botNow;
+      this.botNow = this.bot(this.simTime) ?? {};
+    }
     const i = this.input;
     // on a planet "up" is wherever you stand; in space it is the solar system's up
     this.camera.up.copy(this.surface ? this.frameUp : UP);
@@ -865,7 +947,14 @@ export class Game {
     if (this.surface) {
       const focus = this.mode === 'foot' ? this.player.pos : this.ship.pos;
       this.carryFrame(focus);
+      const sense = this.surface.sense;
+      sense.here = this.mode === 'foot' && !this.fade;
+      sense.noise = sense.here ? this.noise : 0;
+      sense.slow = this.extraTime ? 1.7 : 1;
+      this.surface.bump = null;
       const res = this.surface.update(this.overlay ? 0 : dt, this.time, this.player.pos, focus, this.camera, this.frameQ);
+      const bump = this.surface.bump as Surface['bump'];
+      if (bump && this.mode === 'foot' && !this.overlay) this.knock(bump.from, bump.force);
       if (res.geyserLaunch && this.mode === 'foot' && !this.overlay) {
         if (this.sensorProgress > 0) {
           this.sensorProgress = 0;
@@ -883,6 +972,7 @@ export class Game {
         this.bean.squash(1.5);
         sfx.bounce();
       }
+      if (!this.overlay && !this.fade) this.stepTrials(dt);
       if (res.chime >= 0 && this.mode === 'foot') sfx.chime(res.chime);
       // the things in places finish what they are doing, even if you take off meanwhile
       if (!this.overlay) this.updateUses(dt);
@@ -936,9 +1026,45 @@ export class Game {
 
   // ================================================================== flight
 
+  /** The flight controls: the player's, or a test player's. */
+  private flightInput(): FlightInput {
+    const b = this.botNow;
+    if (!b) return this.input.readFlight();
+    return { pitch: b.pitch ?? 0, yaw: b.yaw ?? 0, roll: b.roll ?? 0, throttleDelta: b.thr ?? 0, strafeX: 0, strafeY: 0, boost: !!b.boost, slide: !!b.slide };
+  }
+
+  /** The walking controls: the player's, or a test player's. */
+  private footInput(dt: number): FootInput {
+    const b = this.botNow;
+    if (!b) return this.input.readFoot(dt);
+    let mx = b.mx ?? 0;
+    let my = b.my ?? 0;
+    if (b.to && this.surface) {
+      // towards a point: turn the view that way and walk ahead
+      const q = _w.fromArray(b.to);
+      if (this.surface.ground(q, this.player.pos) > 0.15) {
+        const want = this.yawTo(_w.fromArray(b.to)) + (b.away ? Math.PI : 0);
+        this.footYaw = want;
+        my = 1;
+      }
+    }
+    return { moveX: mx, moveY: my, lookX: 0, lookY: 0, jumpHeld: !!b.jump, run: !!b.run, useHeld: !!b.use, scanHeld: !!b.scan };
+  }
+
+  /** Whether an action was pressed just now (by the player or a test player). */
+  private hit(a: Action): boolean {
+    const b = this.botNow;
+    if (!b) return this.input.pressed(a);
+    const w = this.botWas;
+    if (a === 'jump') return !!b.jump && !w?.jump;
+    if (a === 'use') return !!b.use && !w?.use;
+    if (a === 'land') return !!b.land && !w?.land;
+    return false;
+  }
+
   /** Pilot input into ship controls (Tachyon's throttle handling). Returns true if the pilot touched the stick. */
   private pilot(dt: number): boolean {
-    const f = this.input.readFlight();
+    const f = this.flightInput();
     const c = this.ship.controls;
     const manual = Math.abs(f.pitch) > 0.2 || Math.abs(f.yaw) > 0.2 || Math.abs(f.roll) > 0.3 || f.slide;
     // steering by hand takes over from the autopilot (and says so)
@@ -1113,7 +1239,8 @@ export class Game {
     const i = this.input;
     if (i.pressed('target')) this.cycleTarget();
     if (i.pressed('autopilot')) {
-      if (this.autoLand) this.cancelAutoLand();
+      if (this.lander || this.limping) sfx.deny();
+      else if (this.autoLand) this.cancelAutoLand();
       else this.setAutopilot(!this.autopilot);
     }
     if (i.pressed('hyper')) this.hud.toast(t('flyUp'));
@@ -1128,12 +1255,15 @@ export class Game {
         s.forward(s.vel).multiplyScalar(8);
         s.controls.throttle = 0.35;
       }
+    } else if (this.lander) {
+      this.updateLander(dt);
+      if (!this.surface || this.mode !== 'air') return;
     } else if (this.autoLand && !this.takeBackControl(dt)) {
       this.updateAutoLand(dt);
     } else {
       const manual = this.pilot(dt);
       if (!manual) this.levelWings();
-      if (i.pressed('land')) this.tryLand();
+      if (this.hit('land')) this.tryLand();
       if (this.autopilot) {
         if (this.state.target === surf.def.id) {
           // home to the landing pad (over the curve if need be) and set down
@@ -1157,17 +1287,35 @@ export class Game {
         }
       }
     }
-    if (this.takeoff <= 0 && !this.autoLand) s.updateFlight(dt);
-    if (surf.storm && surf.storm.amount > 0.05 && !this.autoLand && this.takeoff <= 0) s.vel.addScaledVector(surf.storm.windW, surf.storm.amount * 5 * dt);
+    const free = !this.autoLand && !this.lander && this.takeoff <= 0;
+    if (free) s.updateFlight(dt);
+    if (surf.storm && surf.storm.amount > 0.05 && free) s.vel.addScaledVector(surf.storm.windW, surf.storm.amount * 5 * dt);
     // terrain and props
     surf.up(s.pos, up);
     const gh = surf.heightUnder(s.pos);
-    if (!this.autoLand && this.takeoff <= 0 && surf.alt(s.pos) < gh + 3) {
+    if (this.dentCool > 0) this.dentCool -= dt;
+    if (free && surf.alt(s.pos) < gh + 3) {
       g.setAlt(s.pos, gh + 3);
       const vn = s.vel.dot(up);
+      if (vn < -DENT_DOWN) this.dent();
       if (vn < 0) s.vel.addScaledVector(up, -vn * 1.3);
     }
-    if (!this.autoLand) surf.collideP(s.pos, 2.6, 2);
+    if (free) {
+      _w.copy(s.pos);
+      surf.collideP(s.pos, 2.6, 2);
+      // straight into something, at speed (brushing past it does not count)
+      const out = _w.subVectors(s.pos, _w);
+      const deep = out.length();
+      if (deep > 0.01) {
+        const into = -s.vel.dot(out.divideScalar(deep));
+        if (into > DENT_SPEED) {
+          s.vel.addScaledVector(out, into * 1.2);
+          this.dent();
+        }
+      }
+      const fast = s.vel.length();
+      if (surf.trials.arches?.graze(s.pos, s.vel) && fast > 12) this.dent();
+    }
     this.carryFrame(s.pos);
     if (surf.alt(s.pos) > CEILING && !this.fade) {
       sfx.whoosh();
@@ -1175,6 +1323,7 @@ export class Game {
       this.startFade(t('leaving'), () => this.enterSpace(from), 1.8, '#1a1440');
     }
     s.updateVisuals(dt, this.time);
+    if (this.dents > 0 && Math.random() < dt * 9 * this.dents) surf.fx.emit(s.pos, _v2.set(rand(-1, 1), rand(1, 3), rand(-1, 1)), 0x5a5468, 1.6, 1.2, { grow: 2, drag: 1 });
     // dust under a low ship
     if (surf.alt(s.pos) - gh < 12 && Math.random() < dt * 14) {
       _v.copy(s.pos).add(this.wv(rand(-2, 2), 0, rand(-2, 2), _v2));
@@ -1189,9 +1338,131 @@ export class Game {
     if (surf.alt(cam) < cg) g.setAlt(cam, cg);
   }
 
+  /** A hard knock in flight. Two you can fly on with; at the third the ship sets itself down. */
+  private dent(): void {
+    if (this.dentCool > 0 || this.autopilot || this.fade) return;
+    this.dentCool = 1.3;
+    this.dents++;
+    this.shake = 1.4;
+    sfx.bump();
+    const surf = this.surface!;
+    for (let k = 0; k < 12; k++) surf.fx.emit(this.ship.pos, _v2.set(rand(-6, 6), rand(0, 5), rand(-6, 6)), 0xffc56a, 1.2, 0.7, { g: 9 });
+    if (this.dents < 3) {
+      this.hud.toast(`💥 ${t('dent', { n: this.dents })}`, 1.6);
+      return;
+    }
+    this.hud.toast(`💥 ${t('dented')}`, 3.5);
+    say(t('dented'));
+    const m = surf.globe.toMap(this.ship.pos, _v2);
+    this.startAutoLand(m.x, m.z);
+    this.limping = true;
+  }
+
+  /** Whether the Land button would try the Perch from here. */
+  private overPerch(): boolean {
+    const surf = this.surface!;
+    const p = surf.trials.perch;
+    if (!p) return false;
+    const a = surf.alt(this.ship.pos);
+    return a > p.top - 3 && a < p.top + 45 && surf.globe.arc(surf.up(this.ship.pos, _w), p.d) < 30;
+  }
+
+  private startLander(): void {
+    const surf = this.surface!;
+    this.lander = new Lander(this.ship, surf, LAND_H);
+    this.autopilot = false;
+    this.trialEvent(surf.trials.perch!.begin());
+  }
+
+  private updateLander(dt: number): void {
+    const surf = this.surface!;
+    const perch = surf.trials.perch!;
+    const L = this.lander!;
+    // Land again: give up and fly on
+    let ev = this.hit('land') ? ('missed' as const) : L.update(dt, this.flightInput(), this.time);
+    if (L.waiting) perch.time = 0;
+    perch.shade(this.ship.pos, L.good && L.over < PERCH_RING);
+    if (!ev) return;
+    if (ev === 'hard') {
+      sfx.bump();
+      this.shake = 1;
+      this.dustRing(12, 1, 6);
+      this.hud.toast(L.over < PERCH_RING ? t('perchHard') : t('perchBeside'), 1.6);
+      return;
+    }
+    perch.shade(null, false);
+    this.lander = null;
+    if (ev === 'soft') {
+      this.trialEvent(perch.end(true));
+      this.landed(true);
+      return;
+    }
+    this.trialEvent(perch.end(false));
+    // it finds its own feet again and flies on
+    const s = this.ship;
+    if (ev === 'empty') surf.globe.setAlt(s.pos, Math.max(surf.alt(s.pos), perch.top + 6));
+    this.cancelAutoLand();
+    const msg = t(ev === 'empty' ? 'perchEmpty' : 'perchMissed');
+    this.hud.toast(`↺ ${msg}`, 3);
+    say(msg);
+  }
+
+  // ------------------------------------------------------------------ the star trials
+
+  private stepTrials(dt: number): void {
+    const surf = this.surface!;
+    const foot = this.mode === 'foot';
+    const pos = foot ? this.player.pos : this.ship.pos;
+    const evs = surf.trials.update(dt, this.time, { foot, pos, prev: this.trialPrev, slow: this.extraTime ? 1.7 : 1, hit: (from, force) => this.knock(from, force) });
+    this.trialPrev.copy(pos);
+    for (const e of evs) this.trialEvent(e);
+  }
+
+  private trialEvent(e: TrialEvent): void {
+    const s = this.state;
+    const def = TRIALS.find((d) => d.id === e.id)!;
+    if (e.kind === 'start') {
+      sfx.ring();
+      this.raceMsg = 0;
+      if (s.trials[e.id] === undefined) {
+        const name = t(`trial_${e.id}`);
+        this.hud.toast(`${def.icon} ${name}`, 2.5);
+        say(name);
+      }
+    } else if (e.kind === 'step') sfx.ring();
+    else if (e.kind === 'done') {
+      const time = Math.round(e.time * 10) / 10;
+      const first = s.trials[e.id] === undefined;
+      const best = first ? time : Math.min(s.trials[e.id], time);
+      s.trials[e.id] = best;
+      const gold = time <= def.par;
+      const msg = t(gold ? 'trialGold' : 'trialStar', { t: time.toFixed(1) });
+      this.hud.toast(`${gold ? '🌟' : '⭐'} ${msg}`, 4);
+      say(msg);
+      if (gold) sfx.medal();
+      else sfx.star();
+      if (first) {
+        s.inv.crystal += 2;
+        this.hud.inventory(s, 'crystal');
+      }
+      if (TRIALS.every((d) => s.trials[d.id] !== undefined) && !s.paints.includes('starlight')) {
+        s.paints.push('starlight');
+        setTimeout(() => {
+          sfx.medal();
+          this.hud.toast(`🎨 ${t('trialsAll')}`, 5);
+          say(t('trialsAll'));
+        }, 4200);
+      }
+      this.raceMsg = 6;
+      this.lastRace = `${gold ? '🌟' : '⭐'} ${time.toFixed(1)} s<small>${t('best')} ${best.toFixed(1)} s · 🌟 ${def.par} s</small>`;
+      this.save();
+    }
+  }
+
   private tryLand(): void {
     const s = this.ship;
     const surf = this.surface!;
+    if (this.overPerch()) return this.startLander();
     const alt = surf.alt(s.pos) - surf.heightUnder(s.pos);
     if (alt > 70) {
       this.hud.toast(t('tooHigh'));
@@ -1216,7 +1487,8 @@ export class Game {
 
   /** While landing by itself: a firm push on the stick, held a moment (a nudge does not count), stops the landing. */
   private takeBackControl(dt: number): boolean {
-    const f = this.input.readFlight();
+    const f = this.flightInput();
+    if (this.limping) return false;
     const firm = Math.abs(f.pitch) > 0.6 || Math.abs(f.yaw) > 0.6;
     this.landHold = firm ? this.landHold + dt : 0;
     if (this.landHold < 0.25) return false;
@@ -1329,8 +1601,11 @@ export class Game {
       this.cine = 1.4;
       sfx.land();
       this.dustRing(18, 2, 8);
-      this.hud.toast(t(surf.def.id), 2.5);
+      if (this.dents > 0) this.hud.toast(`🔧 ${t('mended')}`, 2.5);
+      else if (this.raceMsg <= 0) this.hud.toast(t(surf.def.id), 2.5);
     }
+    this.dents = 0;
+    this.limping = false;
     const m = surf.globe.toMap(s.pos, _v);
     this.state.land = [m.x, m.z];
     this.save();
@@ -1428,7 +1703,7 @@ export class Game {
   /** Tachyon's chase camera: lags the nose, pushed back by acceleration, wider FOV at speed. */
   private chaseCamera(dt: number): void {
     const p = this.ship;
-    if (this.takeoff > 0 || this.autoLand) this.camQuat.slerp(p.quat, dampFactor(3, dt));
+    if (this.takeoff > 0 || this.autoLand || this.lander) this.camQuat.slerp(p.quat, dampFactor(3, dt));
     else this.camQuat.slerp(p.quat, dampFactor(p.sliding ? 6 : 9, dt));
     const off = _v.copy(p.model.cameraOffset);
     off.z += p.boosting ? 2.5 : 0;
@@ -1458,6 +1733,19 @@ export class Game {
       this.camera.lookAt(p.pos);
       this.camera.quaternion.slerp(_q, 1 - e);
     }
+    if (this.lander) {
+      // from behind and above, looking down past the ship at the ring
+      const up = this.upHere();
+      p.forward(_v2);
+      this.landCam = Math.min(1, this.landCam + dt * 1.2);
+      const e = this.landCam * this.landCam * (3 - 2 * this.landCam);
+      off.copy(p.pos).addScaledVector(_v2, -13).addScaledVector(up, 15);
+      this.camera.position.lerp(off, e);
+      _q.copy(this.camera.quaternion);
+      this.camera.lookAt(_w.copy(p.pos).addScaledVector(up, -1.5));
+      _q.slerp(this.camera.quaternion, e);
+      this.camera.quaternion.copy(_q);
+    }
     if (this.shake > 0.001) {
       const sh = Math.min(this.shake, 2);
       this.camera.position.add(_v.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(sh * 0.3));
@@ -1479,9 +1767,17 @@ export class Game {
     const surf = this.surface!;
     const p = this.player;
     const s = this.state;
-    const f = this.input.readFoot(dt);
+    const f = this.footInput(dt);
     this.footYaw -= f.lookX;
     this.footPitch = clamp(this.footPitch + f.lookY, -0.25, 1.0);
+    const reeling = this.stun > 0;
+    if (this.stun > 0) {
+      // reeling: carried along by the knock for a moment
+      this.stun -= dt;
+      f.moveX = f.moveY = 0;
+      f.jumpHeld = false;
+    }
+    if (this.safe > 0) this.safe -= dt;
     // move relative to the camera
     const fx = Math.sin(this.footYaw);
     const fz = Math.cos(this.footYaw);
@@ -1491,20 +1787,22 @@ export class Game {
     const wz = (fz * f.moveY + fx * f.moveX) * speed;
     // slippery ice: you keep sliding and steer slowly
     const slip = p.onGround && surf.slippery(p.pos);
-    const k = dampFactor(p.onGround ? (slip ? 0.9 : this.swimming ? 3 : 12) : 4, dt);
+    const k = dampFactor(reeling ? 1.5 : p.onGround ? (slip ? 0.9 : this.swimming ? 3 : 12) : 4, dt);
     p.vx += (wx * (slip ? 1.3 : 1) - p.vx) * k;
     p.vz += (wz - p.vz) * k;
-    const grav = 24 * surf.def.gravity;
-    if (this.input.pressed('jump') && p.onGround) {
+    const grav = 24 * surf.def.gravity * surf.trials.pull(p.pos);
+    if (this.hit('jump') && p.onGround && !reeling) {
       p.vy = 9.5;
       p.onGround = false;
       this.bean.squash(1.3);
       sfx.jump();
     }
     p.jetting = false;
-    if (s.jetpack && !p.onGround && f.jumpHeld && p.jetFuel > 0 && p.vy < 7) {
+    const jet = surf.trials.jet(p.pos);
+    const noJet = s.jetpack && !p.onGround && f.jumpHeld && jet === 'off';
+    if (s.jetpack && jet !== 'off' && !p.onGround && f.jumpHeld && p.jetFuel > 0 && p.vy < 7) {
       p.vy += 40 * dt;
-      p.jetFuel = Math.max(0, p.jetFuel - dt / (s.upgrades.includes('superjet') ? 4.8 : 2.4));
+      p.jetFuel = Math.max(0, p.jetFuel - dt / (s.upgrades.includes('superjet') && jet !== 'small' ? 4.8 : 2.4));
       p.jetting = true;
       if (Math.random() < 0.6) {
         _v.copy(p.pos).add(this.wv(-Math.sin(this.bean.yaw) * 0.6, 0.3, -Math.cos(this.bean.yaw) * 0.6, _v2));
@@ -1535,6 +1833,11 @@ export class Game {
           status = `!🌪 ${t('sandstorm')}`;
         }
       }
+    }
+    if (noJet) this.noJetFor = 1.2;
+    if (this.noJetFor > 0) {
+      this.noJetFor -= dt;
+      status = `!🎒 ${t('noJet')}`;
     }
     this.hud.status(status);
     const g = surf.globe;
@@ -1595,6 +1898,8 @@ export class Game {
         }
       }
     }
+    // how loud you are: creatures that listen care
+    this.noise = p.jetting ? 3 : hs > 7.4 && p.onGround ? 2 : hs > 0.9 || (wasAir && p.onGround) ? 1 : 0;
     this.bean.scanning = !!this.scanAim;
     this.bean.update(dt, clamp(hs / 6, 0, 1.4), p.onGround, p.vy, p.jetting);
     this.hud.jet(s.jetpack && (p.jetFuel < 0.999 || p.jetting), p.jetFuel);
@@ -1622,6 +1927,41 @@ export class Game {
     }
     this.footCamera(dt);
   }
+
+  /**
+   * Something hit the astronaut: thrown back from it, dizzy for a moment, and one thing falls out
+   * of the bag. Never worse than that, and never twice in a row.
+   */
+  knock(from: THREE.Vector3, force: number): void {
+    if (this.safe > 0 || this.fade) return;
+    const surf = this.surface!;
+    const p = this.player;
+    const s = this.state;
+    const d = this.lv(_v.subVectors(p.pos, from), _v2);
+    const l = Math.hypot(d.x, d.z) || 1;
+    p.vx = (d.x / l) * force;
+    p.vz = (d.z / l) * force;
+    p.vy = 5;
+    p.onGround = false;
+    this.stun = 0.55;
+    this.safe = 1.6;
+    this.shake = 0.8;
+    this.scanProgress = 0;
+    this.knocks++;
+    this.bean.squash(0.6);
+    sfx.bump();
+    for (let k = 0; k < 14; k++) surf.fx.emit(surf.lift(p.pos, 1), _v.set(rand(-4, 4), rand(1, 5), rand(-4, 4)), 0xffe47a, 1, 0.7, { g: 9 });
+    // what you have most of
+    const r = (Object.keys(RES_ICON) as ResourceId[]).reduce((a, b) => (s.inv[b] > s.inv[a] ? b : a));
+    if (s.inv[r] > 0) {
+      s.inv[r] -= 1;
+      this.hud.inventory(s, r);
+      this.hud.toast(`−1 ${RES_ICON[r]}`, 1.6);
+      this.hud.tracker(s);
+    }
+  }
+  /** Times knocked over since the game was loaded (tests). */
+  private knocks = 0;
 
   /** Air on hostile planets: drains on foot, refills by the ship; running out is never game over. */
   private updateAirMeter(dt: number): void {
@@ -1811,7 +2151,7 @@ export class Game {
     const pd = surf.up(p.pos);
     // along the ground, and not far above or below
     const near = (o: THREE.Vector3, r: number): boolean => surf.ground(o, p.pos) < r && Math.abs(surf.alt(o) - pa) < 3;
-    const pressed = this.input.pressed('use');
+    const pressed = this.hit('use');
     const npc = surf.npcs.find((n) => near(n.pos, 3.4));
     const geyser = questActive(s, 'b2') ? surf.geysers.findIndex((g, gi) => !s.sensors.includes(gi) && surf.globe.arc(g.d, pd) < 2.2) : -1;
     const gear = surf.gears.find((g) => !g.taken && near(g.group.position, 2.8));
@@ -1871,6 +2211,14 @@ export class Game {
         prompt = `${use}${t('pEcho')} 🔔`;
         if (pressed) this.listen(echo);
       }
+    } else if (surf.lamps.some((l) => near(l.pos, 2.4))) {
+      const lamp = surf.lamps.find((l) => near(l.pos, 2.4))!;
+      prompt = `${use}${t('pLamp')} 💡`;
+      if (pressed) {
+        lamp.t = 11 * surf.sense.slow;
+        lamp.lit.visible = true;
+        sfx.lamp();
+      }
     } else if (surf.probe && !surf.probe.taken && near(surf.probe.group.position, 3.2)) {
       prompt = `${use}${t('pProbe')}`;
       if (pressed) {
@@ -1905,6 +2253,7 @@ export class Game {
     let bestScore = -1;
     this.camera.getWorldDirection(_v2);
     for (const c of surf.scannables) {
+      if (!c.obj.visible) continue;
       // no scanning through the rock: cave creatures from inside the cave only, and the other way round
       if (!!(c as { cave?: boolean }).cave !== this.inCave) continue;
       const cpos = surf.lift(c.obj.position, c.centerY * c.obj.scale.y, _v);
@@ -1926,9 +2275,21 @@ export class Game {
       const tp = surf.lift(target.obj.position, target.centerY * target.obj.scale.y, _v);
       const known = s.finds.includes(target.species);
       const d = tp.distanceTo(p.pos);
-      const inRange = d <= range;
+      // creatures with a mind of their own must be close, and only show themselves at the right moment
+      const mind = (target as Creature).mind;
+      const near2 = d <= (mind ? mind.reach : range);
+      const shut = !!mind && !mind.open;
+      const inRange = near2 && !shut;
       let name = known ? `✓ ${t(target.species)}` : '?';
-      if (!known && !inRange) name = t('tooFar');
+      if (!known && !inRange) name = near2 ? '✖' : t('tooFar');
+      if (!known && near2 && shut && scanHeld) {
+        // the scanner finds nothing to hold on to
+        this.denyTick -= dt;
+        if (this.denyTick <= 0) {
+          this.denyTick = 0.6;
+          sfx.deny();
+        }
+      } else this.denyTick = 0;
       surf.holdStill = scanHeld && !known && inRange ? target : null;
       if (scanHeld && !known && inRange) {
         this.scanProgress += dt / (s.scanner2 ? 0.8 : 1.6);
@@ -2394,7 +2755,7 @@ export class Game {
     this.hud.tracker(s);
     this.hud.inventory(s);
     if (this.race.running) this.hud.race(`⏱ ${this.race.time.toFixed(1)} s<small>${t('raceRing', { n: this.race.next, m: this.race.count })} · 🥇 ${RACE_MEDALS[0]} s</small>`);
-    else this.hud.race(this.raceMsg > 0 ? this.lastRace : null);
+    else this.hud.race(this.surface?.trials.now?.text() ?? (this.raceMsg > 0 ? this.lastRace : null));
     if (this.mode === 'space' || this.mode === 'air') {
       const ship = this.ship;
       const target = planetById(s.target);
@@ -2426,9 +2787,11 @@ export class Game {
         alt = surf.alt(ship.pos) - surf.heightUnder(ship.pos);
         markers.push({ pos: this.padPoint(0, 0, PAD_TOP + 2), label: '🛬', sub: t('landHere'), color: '#ffd23f', target: s.target === surf.def.id });
         if (surf.probe && !surf.probe.taken) markers.push({ pos: surf.lift(surf.probe.group.position, 2), label: '📡', sub: t('probe'), color: '#ff5d73' });
+        for (const m of this.trialMarks()) markers.push(m);
+        this.hud.status(this.lander ? `${this.lander.good ? '' : '!'}⬇ ${Math.max(0, this.lander.down).toFixed(1)}   ↔ ${this.lander.side.toFixed(1)} m/s` : this.dents > 0 ? `!💥 ${this.dents}/3` : null);
         if (s.target !== surf.def.id) tgt = `▲ ${t('flyUp')}`;
       }
-      this.hud.flight(true, ship.speed / ship.params.boostSpeed, ship.energy / ship.params.energy, alt, tgt, this.autopilot);
+      this.hud.flight(true, ship.speed / ship.params.boostSpeed, this.lander ? this.lander.fuel : ship.energy / ship.params.energy, alt, tgt, this.autopilot);
       this.hud.jet(false);
       this.hud.reticle(false);
       const rows: [string, string][] =
@@ -2455,12 +2818,18 @@ export class Game {
       if (this.mode === 'air') rows.push([k('L', 'X'), t('cLand')]);
       if (this.mode === 'space' && s.hyperdrive) rows.push([k('H', 'RB'), t('cHyper')]);
       rows.push([k('J', 'View'), t('cLog')], [k('Esc', 'Start'), t('cPause')]);
+      if (this.lander) {
+        rows.length = 0;
+        rows.push([dev === 'gamepad' ? k('', 'A') : k('Shift', ''), t('perchUp')], [dev === 'gamepad' ? k('', 'RS') : k('↑↓←→', ''), t('perchSide')]);
+      }
       this.hud.controls(rows);
       // On the way to a planet you have not been to yet (or off the planet you want), point at
       // the autopilot; over the planet you want, at landing.
       const elsewhere = this.mode === 'space' || s.target !== this.surface?.def.id;
       const autoHint = !this.autopilot && !this.autoLand && !this.race.running && elsewhere && (this.mode === 'air' || !s.visited.includes(s.target));
-      if (autoHint) this.hud.prompt(`${k('Z', 'B')}${t('autoTo', { p: t(s.target) })}`, true);
+      if (this.lander) this.hud.prompt(this.lander.waiting ? `${dev === 'gamepad' ? k('', 'A') : k('Shift', '')}${t('perchUp')}` : null, true);
+      else if (this.mode === 'air' && !this.autoLand && this.takeoff <= 0 && this.overPerch()) this.hud.prompt(`${k('L', 'X')}${t('perchLand')} 🛬`, true);
+      else if (autoHint) this.hud.prompt(`${k('Z', 'B')}${t('autoTo', { p: t(s.target) })}`, true);
       else if (this.mode === 'space') this.hud.prompt(null);
       else if (!this.autoLand && this.takeoff <= 0 && alt !== null && alt < 70) this.hud.prompt(`${k('L', 'X')}${t('cLand')}`, true);
       else this.hud.prompt(null);
@@ -2476,6 +2845,7 @@ export class Game {
         const q = currentQuest(s, n.id);
         if (n.pos.distanceTo(pp) > 6) markers.push({ pos: lift(n.pos, 3.2), label: t(`${n.id}Name`), sub: '💬', color: n.id === 'pip' ? '#ff8c42' : '#3ddc97', target: !!q && (!s.npc[n.id].acc || questReady(s, n.id)) && !q.blocked?.(s) });
       }
+      markers.push(...this.trialMarks());
       if (surf.bench && surf.bench.distanceTo(pp) > 5 && surf.bench.distanceTo(pp) < 40) markers.push({ pos: lift(surf.bench, 2.6), label: '🔧', color: '#ffc93c' });
       for (const g of surf.gears) if (!g.taken) markers.push({ pos: lift(g.group.position, 2.2), label: '⚙️', sub: `${Math.round(g.group.position.distanceTo(pp))} m`, color: '#ffd23f', target: true });
       const pd = surf.up(pp);
@@ -2534,6 +2904,24 @@ export class Game {
     if (this.surface) this.overHorizon(markers);
     this.lastMarkers = markers;
     this.hud.markers(this.camera, this.overlay ? [] : markers);
+  }
+
+  /** Markers for the star trials: the star while the clock runs, else the start of one close by. */
+  private trialMarks(): Marker[] {
+    const surf = this.surface!;
+    const foot = this.mode === 'foot';
+    const me = foot ? this.player.pos : this.ship.pos;
+    const out: Marker[] = [];
+    for (const tr of surf.trials.list) {
+      const flying = tr.def.id === 'arches' || tr.def.id === 'perch';
+      if (flying === foot) continue;
+      const at = tr.mark();
+      const d = at.distanceTo(me);
+      if (this.lander || (tr.running ? d < 2.5 : d < 5 || d > (flying ? 150 : 34))) continue;
+      const best = this.state.trials[tr.def.id];
+      out.push({ pos: at.clone(), label: tr.running ? '⭐' : tr.def.icon, sub: tr.running ? `${Math.round(d)} m` : best === undefined ? '☆' : best <= tr.def.par ? '🌟' : '⭐', color: '#ffd23f', target: tr.running });
+    }
+    return out;
   }
 
   private lastMarkers: Marker[] = [];
@@ -2742,7 +3130,7 @@ export class Game {
         const surf = this.surface;
         if (!surf || this.mode !== 'foot') return false;
         const p = this.padPoint(x, z, 500, this.player.pos);
-        surf.globe.setAlt(p, surf.groundAtP(p, 500));
+        surf.globe.setAlt(p, surf.groundAtP(p, surf.inCave(p, surf.alt(p) + 0.5) ? surf.alt(p) + 0.5 : 500));
         this.player.vx = this.player.vz = this.player.vy = 0;
         this.carryFrame(p);
         if (lookX !== undefined && lookZ !== undefined) {
@@ -2777,7 +3165,7 @@ export class Game {
         if (!surf?.cave || this.mode !== 'foot') return false;
         if (u < 0) {
           const p = surf.cave.rampPoint(-u, this.player.pos);
-          surf.globe.setAlt(p, surf.groundAtP(p, 500));
+          surf.globe.setAlt(p, surf.groundAtP(p, surf.inCave(p, surf.alt(p) + 0.5) ? surf.alt(p) + 0.5 : 500));
           this.player.vx = this.player.vz = this.player.vy = 0;
           this.carryFrame(p);
           this.inCave = false;
@@ -2972,6 +3360,99 @@ export class Game {
         this.renderer.setRenderTarget(null);
         rt.dispose();
         return { shown, full, share: full ? Math.round((shown / full) * 100) / 100 : 0, beanAlpha: Math.round(this.beanAlpha * 100) / 100, peek: Math.round(this.peek * 100) / 100 };
+      },
+      // ---- a player made of code (tests): runs the game's own steps without drawing them
+      /** Sets the player: a function called each step that returns what it holds down (null: hands it back). */
+      bot: (f: ((t: number) => BotOut | null) | null) => {
+        this.bot = f;
+        this.botNow = this.botWas = null;
+      },
+      /** Runs `secs` of game time at once, in steps of dt, until stop() says so. Returns the seconds run. */
+      sim: (secs: number, stop?: () => boolean, dt = 1 / 60) => {
+        let run = 0;
+        while (run < secs) {
+          this.time += dt;
+          this.simTime += dt;
+          run += dt;
+          this.step(dt, false);
+          if (stop?.()) break;
+        }
+        return run;
+      },
+      /** What a player can see of the creatures that think: where, how far, what they are doing. */
+      minds: () =>
+        this.surface?.creatures.filter((c) => c.mind).map((c) => {
+          const m = c.mind!;
+          return { uid: c.uid, species: c.species, state: m.state, open: m.open, cue: m.cue, t: m.t, n: m.n, pos: c.obj.position.toArray(), alt: this.surface!.alt(c.obj.position) - this.surface!.heightUnder(c.obj.position), dist: this.surface!.ground(c.obj.position, this.player.pos), visible: c.obj.visible };
+        }) ?? [],
+      trials: () => ({
+        list: this.surface?.trials.list.map((x) => ({ id: x.def.id, running: x.running, time: x.time, won: x.won, start: x.start.toArray(), mark: x.mark().toArray(), par: x.def.par })) ?? [],
+        best: { ...this.state.trials },
+        drips: this.surface?.trials.drips?.view() ?? null,
+        heavy: this.surface?.trials.heavy ? { ...this.surface.trials.heavy.view(), me: this.surface.trials.heavy.polar(this.player.pos) } : null,
+        steps: this.surface?.trials.list.flatMap((x) => (x as unknown as { steps?: { d: THREE.Vector3; at: number; c: { top: number } }[] }).steps?.map((q) => ({ id: x.def.id, pos: this.surface!.globe.c.clone().addScaledVector(q.d, this.surface!.globe.r + q.at).toArray(), there: q.c.top > -500, at: q.at })) ?? []) ?? [],
+        rings: this.surface?.trials.arches?.rings.map((q) => ({ pos: q.p.toArray(), n: q.n.toArray(), r: q.r })) ?? [],
+        next: this.surface?.trials.arches?.next ?? 0,
+        lander: this.lander ? { fuel: this.lander.fuel, waiting: this.lander.waiting, down: this.lander.down, side: this.lander.side, over: this.lander.over, h: this.surface!.alt(this.ship.pos) - this.surface!.trials.perch!.top - LAND_H } : null,
+        dents: this.dents,
+      }),
+      /** The ship: place, speed and which way it points, and any point seen from the cockpit. */
+      caveAt: (u: number) => this.surface?.cave?.floorPoint(u).toArray() ?? null,
+      ship: (q?: number[]) => {
+        const v = q ? _v.fromArray(q).sub(this.ship.pos) : null;
+        const d = v?.length() ?? 0;
+        const l = v?.applyQuaternion(_qi.copy(this.ship.quat).invert()).normalize();
+        this.ship.right(_v2);
+        return { pos: this.ship.pos.toArray(), v: this.ship.vel.length(), thr: this.ship.controls.throttle, energy: this.ship.energy, d, dir: l ? l.toArray() : null, bank: this.surface ? _v2.dot(this.upHere()) : 0, vel: _w.copy(this.ship.vel).applyQuaternion(_qi.copy(this.ship.quat).invert()).toArray(), alt: this.surface ? this.surface.alt(this.ship.pos) - this.surface.heightUnder(this.ship.pos) : 0 };
+      },
+      /** Puts the ship in the air at a world point `h` over the ground, facing another, at a speed. */
+      flyFrom: (q: number[], h: number, to: number[], speed: number, keepDents = false) => {
+        const surf = this.surface!;
+        if (this.mode === 'foot') this.board();
+        this.takeoff = 0;
+        this.autoLand = null;
+        this.lander = null;
+        const p = new THREE.Vector3().fromArray(q);
+        surf.globe.setAlt(p, surf.heightUnder(p) + h);
+        const at = new THREE.Vector3().fromArray(to);
+        surf.globe.setAlt(at, Math.max(surf.alt(at), surf.alt(p) - 4));
+        this.ship.placeAt(p, at, speed, surf.up(p));
+        for (const x of surf.trials.list) x.won = x.running = false;
+        if (!keepDents) this.dents = 0;
+        this.limping = false;
+        this.ship.energy = this.airParams.energy;
+        this.camQuat.copy(this.ship.quat);
+        this.trialPrev.copy(p);
+        this.carryFrame(p);
+      },
+      lamps: () => this.surface?.lamps.map((l) => ({ pos: l.pos.toArray(), t: l.t, dist: this.surface!.ground(l.pos, this.player.pos) })) ?? [],
+      me: () => ({ pos: this.player.pos.toArray(), alt: this.surface ? this.surface.alt(this.player.pos) : 0, onGround: this.player.onGround, fuel: this.player.jetFuel, noise: this.noise, stun: this.stun, knocks: this.knocks, scan: this.scanProgress, v: Math.hypot(this.player.vx, this.player.vz) }),
+      /** World point `d` metres from a along the ground towards b (or away from it, d < 0). */
+      along: (a: number[], b: number[], d: number) => {
+        const g = this.surface!.globe;
+        const da = g.up(new THREE.Vector3().fromArray(a));
+        const n = g.step(da, g.towards(da, g.up(new THREE.Vector3().fromArray(b)), new THREE.Vector3()), d);
+        return n.multiplyScalar(g.r + g.heightAt(n)).add(g.c).toArray();
+      },
+      /** Turns the view (and the astronaut's heading) to a world point. */
+      lookAt: (q: number[]) => {
+        this.footYaw = this.yawTo(_v2.fromArray(q));
+      },
+      /** Everything solid here (map x, z, radius, top) and the ground's height at map points (tests). */
+      solids: () => this.surface?.colliders.map((c) => ({ p: this.mapPos(_v.copy(c.d).multiplyScalar(this.surface!.globe.r).add(this.surface!.globe.c)), r: c.r, top: c.top, bottom: c.bottom })) ?? [],
+      groundAt: (x: number, z: number) => this.surface?.globe.heightAt(this.surface.globe.dirOf(this.surface.globe.pad, x, z)),
+      /** World point of geyser i. */
+      vent: (i: number) => this.surface?.geysers[i]?.pos.toArray() ?? null,
+      /** Puts the astronaut on the ground at a world point. */
+      putAt: (q: number[]) => {
+        const surf = this.surface!;
+        const p = this.player.pos.fromArray(q);
+        surf.globe.setAlt(p, surf.groundAtP(p, surf.inCave(p, surf.alt(p) + 0.5) ? surf.alt(p) + 0.5 : 500));
+        this.player.vx = this.player.vz = this.player.vy = 0;
+        this.carryFrame(p);
+      },
+      extra: (on: boolean) => {
+        this.extraTime = on;
       },
       setSpeed: (n: number) => {
         this.substeps = Math.max(1, Math.round(n));

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Trials } from './trials';
 import { Noise3D, SeededRandom, clamp, lerp } from '../core/math';
 import { COLORS, basic, darken, disposeMat, faceted, glowTexture, mesh, sharedGeo, sphereGeo, toon } from '../core/palette';
 import { Motes, type MoteKind } from '../core/look';
@@ -10,6 +11,7 @@ import type { NpcId } from './state';
 import { SPECIES, speciesById, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
 import { BIOMES, biomeAt, biomeBlend, type BiomeId } from './biomes';
 import { CAVE_AT, Cave } from './cave';
+import { MINDS, newMind, think, type Bump, type Mind, type Sense } from './behave';
 import { animateStone, buildPlaces, hushStone, placeShape, placesOn, type PlaceCtx, type PlaceDef, type PlaceRt, type PlaceUseDef } from './places';
 
 // One planet: a small round world (a cube-sphere heightmap, see globe.ts) with toon shading,
@@ -57,7 +59,21 @@ export interface Creature extends Scannable {
   shy: boolean;
   moving: number;
   phase: number;
+  /** Creatures that ask something of you (see behave.ts). */
+  mind?: Mind;
 }
+
+/** A lamp plant in the Glowwood: wake it, and it shines for a while (moonmoths follow light). */
+export interface Lamp {
+  d: THREE.Vector3;
+  pos: THREE.Vector3;
+  /** Seconds of light left. */
+  t: number;
+  lit: THREE.Object3D;
+}
+
+/** Sounds the planet's things make; the game plays them. */
+export type SurfaceSound = 'perk' | 'roll' | 'hop' | 'splash' | 'puff' | 'ray' | 'rattle' | 'stuck' | 'moth' | 'mothLow' | 'crack' | 'drop';
 
 export interface ResourceNode {
   uid: string;
@@ -266,6 +282,14 @@ export class Surface {
   readonly sunDir = new THREE.Vector3(0.45, 0.8, 0.35).normalize();
   probe: { group: THREE.Group; light: THREE.Mesh; taken: boolean } | null = null;
   pip: Bean | null = null;
+  /** Lamp plants (Pebble's Glowwood). */
+  readonly lamps: Lamp[] = [];
+  /** What creatures notice about the astronaut (the game sets it each step). */
+  readonly sense: Sense = { noise: 0, here: false, slow: 1 };
+  /** Set when something ran into the astronaut this step (the game takes it). */
+  bump: Bump | null = null;
+  /** Plays a sound for something here, `dist` metres from the astronaut. */
+  onSound: ((name: SurfaceSound, dist: number) => void) | null = null;
   /** The creature being scanned holds still (set by the game each frame). */
   holdStill: Scannable | null = null;
   readonly pipPos = new THREE.Vector3(9, 0, 5);
@@ -369,6 +393,7 @@ export class Surface {
         this.buildDune(rng, opts.probe, opts.gears ?? null);
         break;
     }
+    this.wakeMinds();
     if (def.id !== 'frost') this.buildClouds(rng);
     if (opts.detail !== false) {
       const kind: Record<string, MoteKind> = { pebble: 'sparkle', bloom: 'pollen', frost: 'snow', dune: 'dust' };
@@ -376,8 +401,12 @@ export class Surface {
       s.add(this.motes.points);
       if (def.id === 'bloom') this.buildGrass(new SeededRandom(def.seed * 5 + 9));
     }
+    // last of all, so that nothing else moves for them
+    this.trials = new Trials(this);
   }
 
+  /** The star trials on this planet (trials.ts). */
+  readonly trials: Trials;
   private motes: Motes | null = null;
   private grass: THREE.InstancedMesh | null = null;
 
@@ -839,7 +868,7 @@ export class Surface {
   }
 
   /** Stands a creature on the ground at its direction, facing along fwd. */
-  private poseCreature(c: Creature): void {
+  poseCreature(c: Creature): void {
     const o = c.obj;
     const h = (c.cave ? this.cave?.floorAt(c.dir) : null) ?? this.globe.heightAt(c.dir);
     o.position.copy(this.globe.c).addScaledVector(c.dir, this.globe.r + h + c.model.hover);
@@ -1233,7 +1262,7 @@ export class Surface {
   }
 
   /** Stands an object at world point p, upright along the ground's up there. */
-  private putWorld(o: THREE.Object3D, p: THREE.Vector3): void {
+  putWorld(o: THREE.Object3D, p: THREE.Vector3): void {
     o.quaternion.premultiply(_q.setFromUnitVectors(_d.set(0, 1, 0), this.globe.up(p, _d2)));
     o.position.copy(p);
     this.scene.add(o);
@@ -1494,6 +1523,100 @@ export class Surface {
     }
   }
 
+  // ------------------------------------------------------------------ creatures with a mind
+
+  sound(name: SurfaceSound, dist: number): void {
+    this.onSound?.(name, dist);
+  }
+
+  /** Water thrown up at direction d. */
+  splashAt(d: THREE.Vector3): void {
+    this._t.copy(this.globe.c).addScaledVector(d, this.globe.r + Math.max(this.globe.heightAt(d), MARSH_LAKE.level) + 0.2);
+    for (let i = 0; i < 14; i++) this.fx.emit(this._t, this._t2.set((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5), 0xdff4ff, 0.9, 0.8, { g: 10 });
+  }
+
+  /** Gives the five thinking kinds their minds, and puts each where its game can be played. */
+  private wakeMinds(): void {
+    if (this.def.id === 'pebble') this.buildLamps();
+    const R = this.globe.r;
+    const pole = this.globe.frameAt(this.globe.pad, Math.PI * R, 0);
+    const count: Partial<Record<SpeciesId, number>> = {};
+    for (const c of this.creatures) {
+      const def = MINDS[c.species];
+      if (!def || c.kind !== 'creature') continue;
+      const i = (count[c.species] = (count[c.species] ?? -1) + 1);
+      c.mind = newMind(def[0], def[1], i);
+      c.shy = false;
+      // the scan ring sits on those that fly, not over them
+      if (c.model.hover > 0) c.centerY = 0.2;
+      if (c.species === 'lilyhop' || c.species === 'moonmoth') {
+        // frogs sit on the shore of the marsh lake, moths hang over the ring of lamps
+        const frog = c.species === 'lilyhop';
+        for (let k = 0; k < 12; k++) {
+          const a = i * (frog ? 1.26 : 1.57) + 0.4 + k * 0.17;
+          const rr = frog ? 25.5 : 19;
+          this.globe.dirOf(pole, pole.cx + Math.cos(a) * rr, pole.cz + Math.sin(a) * rr, c.home);
+          const clear = this.colliders.every((o) => this.globe.arc(o.d, c.home) > o.r + (frog ? 1.2 : 0));
+          if (clear && this.allowed(c, c.home)) break;
+        }
+      } else if (c.species === 'steamray') {
+        // one to each geyser of the basin
+        c.mind.last = 3 + i;
+        const g = this.geysers[c.mind.last];
+        if (g) c.home.copy(g.d);
+        c.obj.scale.setScalar(1.5);
+      } else continue;
+      c.dir.copy(c.home);
+      c.target.copy(c.home);
+      this.globe.towards(c.dir, c.fwd, c.fwd);
+      this.poseCreature(c);
+    }
+  }
+
+  /** A ring of sleeping lamp plants round the middle of the Glowwood, each in sight of the next. */
+  private buildLamps(): void {
+    const R = this.globe.r;
+    this.fr = this.globe.frameAt(this.globe.pad, Math.PI * R, 0);
+    const { cx, cz } = this.fr;
+    for (let i = 0; i < 7; i++) {
+      let x = 0;
+      let z = 0;
+      for (let k = 0; k < 12; k++) {
+        const a = (i / 7) * Math.PI * 2 + (k % 3) * 0.09;
+        const rr = 14 + [0, 1.5, -1.5, 3][k >> 2];
+        x = cx + Math.cos(a) * rr;
+        z = cz + Math.sin(a) * rr;
+        const d = this.dirOf(x, z, _d2);
+        if (this.colliders.every((c) => this.globe.arc(c.d, d) > c.r + 1.6)) break;
+      }
+      const y = this.height(x, z);
+      const g = new THREE.Group();
+      g.add(mesh(sharedGeo('lampStem', () => new THREE.CylinderGeometry(0.09, 0.16, 1.1, 8).translate(0, 0.55, 0)), toon(0x5a4a9a)));
+      for (let k = 0; k < 3; k++) {
+        const leaf = mesh(sphereGeo(0.3, 10, 6), toon(0x6f62a8), Math.cos(k * 2.1) * 0.3, 0.12, Math.sin(k * 2.1) * 0.3);
+        leaf.scale.set(1.2, 0.25, 0.7);
+        leaf.rotation.y = -k * 2.1;
+        g.add(leaf);
+      }
+      const bud = mesh(sphereGeo(0.34, 14, 10), toon(0x4a3f8a, { rough: 0.4 }), 0, 1.3, 0);
+      bud.scale.y = 1.25;
+      g.add(bud);
+      const lit = new THREE.Group();
+      const flame = mesh(sphereGeo(0.38, 14, 10), basic(0xfff0b0), 0, 1.35, 0);
+      flame.scale.y = 1.25;
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffe08a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 }));
+      glow.scale.setScalar(6);
+      glow.position.y = 1.4;
+      lit.add(flame, glow);
+      lit.visible = false;
+      g.add(lit);
+      this.add(g, x, z, y);
+      this.solid(x, z, 0.3, y + 1.5, y - 1);
+      this.lamps.push({ d: this.dirOf(x, z), pos: this.w(x, y, z), t: 0, lit });
+    }
+    this.fr = this.globe.pad;
+  }
+
   // ------------------------------------------------------------------ update
 
   /** Adds Bolt's sensor beside geyser i. */
@@ -1699,6 +1822,11 @@ export class Surface {
       if (Math.random() < dt * 2.5 && f.distanceToSquared(focus) < 90 * 90) this.fx.emit(f, this._t2.set((Math.random() - 0.5) * 0.6, 2.2, (Math.random() - 0.5) * 0.6), 0xffffff, 1.3, 1.6, { grow: 2.2, drag: 0.4 });
     }
     if (this.probe && !this.probe.taken) this.probe.light.visible = Math.sin(time * 6) > 0;
+    for (const l of this.lamps) {
+      if (l.t <= 0) continue;
+      l.t -= dt;
+      l.lit.visible = l.t > 0 && (l.t > 2 || Math.sin(time * 18) > -0.4);
+    }
     this.updateCreatures(dt, time, player);
     // geysers
     let launch = false;
@@ -1749,7 +1877,8 @@ export class Surface {
         c.model.animate(time + c.phase, 0);
         continue;
       }
-      if (c === this.holdStill) {
+      if (c.mind && think(this, c, dt, time, player, this.sense, (b) => (this.bump = b))) continue;
+      if (c === this.holdStill && !c.mind) {
         c.moving = Math.max(0, c.moving - dt * 4);
         c.model.animate(time + c.phase, c.moving);
         continue;
@@ -1808,7 +1937,7 @@ export class Surface {
   }
 
   /** May creature c stand at direction d? (in its own lands, or inside the cave for cave ones) */
-  private allowed(c: Creature, d: THREE.Vector3): boolean {
+  allowed(c: Creature, d: THREE.Vector3): boolean {
     if (c.cave) {
       const l = this.cave!.local(d, _d2);
       const q = this.cave!.at(l.x, l.z);

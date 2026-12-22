@@ -1,6 +1,8 @@
 import { t } from '../core/i18n';
 import { NODE_COUNT, PLANETS, SPECIES, type PlanetId, type ResourceId } from '../game/planets';
 import { placesOn } from '../game/places';
+import { MINDS } from '../game/behave';
+import { TRIALS } from '../game/trials';
 import { NPC_HOME, QUESTS, RACE_MEDALS, RECIPES, canAfford, owns, questDone, type GameState, type NpcId, type Recipe } from '../game/state';
 
 export type LogTab = 'quests' | 'finds' | 'planets' | 'gear';
@@ -17,7 +19,7 @@ export function planetStars(s: GameState, p: PlanetId): [boolean, boolean, boole
   return [scan, got, quests];
 }
 
-export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string>): string {
+export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string>, hints: ReadonlySet<string> = new Set()): string {
   const img = (k: string): string => (pics[k] ? `<img src="${pics[k]}" alt="">` : '');
   if (tab === 'quests') {
     let html = '';
@@ -42,6 +44,14 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
       const medal = s.raceBest <= RACE_MEDALS[0] ? '🥇' : s.raceBest <= RACE_MEDALS[1] ? '🥈' : s.raceBest <= RACE_MEDALS[2] ? '🥉' : '';
       html += `<div class="qcard"><h3>🏁 ${t('race')}: ${medal} ${t('best')} ${s.raceBest.toFixed(1)} s</h3></div>`;
     }
+    if (Object.keys(s.trials).length) {
+      html += `<div class="qcard"><h3>⭐ ${t('trials')}</h3>`;
+      for (const d of TRIALS) {
+        const b = s.trials[d.id];
+        html += `<div>${b === undefined ? `☆ ❔ <small>${t(d.planet)}</small>` : `${b <= d.par ? '🌟' : '⭐'} ${d.icon} ${t(`trial_${d.id}`)}: ${b.toFixed(1)} s${b <= d.par ? '' : ` <small>🌟 ${d.par} s</small>`}`}</div>`;
+      }
+      html += '</div>';
+    }
     return html;
   }
   if (tab === 'finds') {
@@ -53,7 +63,7 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
         const known = s.finds.includes(sp.id);
         // where it lives: only told once you have found it
         const lands = known ? ` ${t('foundIn', { x: sp.biomes.map((b) => t(`biome_${b}`)).join(', ') })}` : '';
-        html += `<div class="find${known ? '' : ' unknown'}" data-sp="${sp.id}">${img(sp.id) || `<div class="blob" style="background:${css(sp.color)}"></div>`}${known ? t(sp.id) : t('unknown')}<small>${sp.kind === 'creature' ? '🐾' : '🌱'}${lands}</small></div>`;
+        html += `<div class="find${known ? '' : ' unknown'}" data-sp="${sp.id}">${img(sp.id) || `<div class="blob" style="background:${css(sp.color)}"></div>`}${known ? t(sp.id) : t('unknown')}<small>${sp.kind === 'creature' ? '🐾' : '🌱'}${lands}</small>${known || !(sp.id in MINDS) || !s.visited.includes(p.id) ? '' : hints.has(sp.id) ? `<p class="hint">💡 ${t(`hint_${sp.id}`)}</p>` : `<button class="small" data-hint="${sp.id}" aria-label="${t('hint')}">💡 ${t('hint')}</button>`}</div>`;
       }
     }
     html += `</div><h3>${t('places')}</h3><div class="places">`;
@@ -133,6 +143,7 @@ export function renderCraft(s: GameState, paintCss: (id: string) => string): str
   for (const r of RECIPES.filter((x) => x.kind === 'paint')) html += btn('paint', r.id, r.icon, r);
   if (s.paints.includes('gold')) html += btn('paint', 'gold', '🎨');
   if (s.paints.includes('nebula')) html += btn('paint', 'nebula', '🎨');
+  if (s.paints.includes('starlight')) html += btn('paint', 'starlight', '🎨');
   html += `</div><h3>${t('benchHats')}</h3><div class="items">`;
   html += btn('hat', 'none', '🙂');
   for (const r of RECIPES.filter((x) => x.kind === 'hat')) html += btn('hat', r.id, r.icon, r);

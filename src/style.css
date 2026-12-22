@@ -269,3 +269,8 @@ button:disabled { opacity: 0.4; }
 .place { background: #fff; border-radius: 16px; padding: 8px 12px; font-size: 17px; }
 .place small { display: block; font-weight: 600; opacity: 0.75; font-size: 14px; }
 .place.unknown { opacity: 0.55; }
+
+.note { margin: -4px 0 4px; font-size: 16px; font-weight: 600; opacity: 0.75; text-align: center; max-width: 360px; }
+
+.hint { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
+.find.unknown button.small { margin-top: 6px; font-size: 14px; padding: 4px 10px; }
