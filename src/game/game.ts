@@ -41,6 +41,7 @@ import {
   saveState,
   type GameState,
 } from './state';
+import { doneIn, tellIsland } from './island';
 
 type Mode = 'title' | 'space' | 'air' | 'foot';
 type Overlay = 'title' | 'pause' | 'log' | 'dialog' | 'options' | 'craft' | null;
@@ -228,6 +229,8 @@ export class Game {
     this.wireMenus();
     this.refreshTexts();
     mountBackButton();
+    const old = loadState();
+    if (old) tellIsland(doneIn(old)); // what an earlier save shows
     this.titleCamera(0);
     (window as unknown as { __sh: unknown }).__sh = this.testApi();
     requestAnimationFrame(() => this.frame());
@@ -641,6 +644,7 @@ export class Game {
       s.land = [m.x, m.z];
     }
     saveState(s);
+    tellIsland(doneIn(s));
   }
 
   private leaveSurface(): void {

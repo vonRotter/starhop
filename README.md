@@ -132,6 +132,11 @@ Opened from the island's solo mode as `?profile=<id>&name=<name>&return=<url>&la
 the game keeps its save per profile and shows a button back to the island (`src/couch.ts`).
 Opened on its own, it saves in the browser as usual.
 
+The island also hears what you have done here, so it can show it (`src/game/island.ts`): `p.<id>.island.from.starhop`
+holds `{ v: 1, done: { pip1, hyperdrive, party, bolt, stones } }` with the time each was first done (Pip's first quest,
+the hyperdrive, his star party, all of Bolt's quests, every echo stone). Each is written once and never removed, an
+older save fills in what it shows, and only this game writes the key.
+
 ## Run it
 
 ```bash
@@ -155,6 +160,7 @@ swimming in and out of water, the geysers' distance and markers over the horizon
 `tests/quests.mjs` checks that the Bloom scan quest counts only Bloom's creatures (a Pebble scan does not),
 says so in English and Norwegian, and that a save from before keeps the progress its tracker showed (deliveries
 of star fruit, ice and crystals count whatever you carry, wherever you got it).
+`tests/island.mjs` checks what the island hears: a quest handed in, an old save filled in, nothing without a profile.
 `tests/interact.mjs` uses all four (keyboard and pad for the telescope).
 `tests/planets.mjs` takes screenshots of every planet. Set `CHROME` to the Chromium binary if it is not at
 `/opt/pw-browsers/...`.
