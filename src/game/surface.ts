@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Serpent } from './serpent';
 import { Whale } from './whale';
 import { SongPlace, makeMoon, type SongState } from './mystery';
 import { Party } from './ending';
@@ -268,7 +269,7 @@ export class Surface {
   readonly uses: PlaceUse[] = [];
   private readonly puffs: PlaceCtx['puffs'] = [];
   /** Random props stay out of these circles (the places). */
-  private readonly keepOut: { d: THREE.Vector3; r: number }[] = [];
+  readonly keepOut: { d: THREE.Vector3; r: number }[] = [];
   private readonly centreH = new Map<string, number>();
   private readonly placeDirs = new Map<string, THREE.Vector3>();
   private readonly craterDirs: { d: THREE.Vector3; r: number }[] = [];
@@ -289,6 +290,8 @@ export class Surface {
   pip: Bean | null = null;
   /** Pebble's sky whale (see whale.ts). */
   whale: Whale | null = null;
+  /** Dune's sand serpent, and the wave it pushes (see serpent.ts). */
+  serpent: Serpent | null = null;
   /** Lamp plants (Pebble's Glowwood). */
   readonly lamps: Lamp[] = [];
   /** What creatures notice about the astronaut (the game sets it each step). */
@@ -411,6 +414,7 @@ export class Surface {
       this.buildBoardStand();
       this.whale = new Whale(this);
     }
+    if (def.id === 'dune') this.serpent = new Serpent(this);
     if (opts.detail !== false) {
       const kind: Record<string, MoteKind> = { pebble: 'sparkle', bloom: 'pollen', frost: 'snow', dune: 'dust' };
       this.motes = new Motes(kind[def.id], def.id === 'frost' ? 700 : 320);
@@ -492,7 +496,12 @@ export class Surface {
 
   /** Ground height under a world point. */
   heightUnder(p: THREE.Vector3): number {
-    return this.globe.heightUnder(p);
+    return this.globe.heightUnder(p) + this.swell(p);
+  }
+
+  /** What a moving wave lifts the ground by at p: now, or in a fifth of a second. */
+  swell(p: THREE.Vector3, later = false): number {
+    return this.serpent?.swell(p, later) ?? 0;
   }
 
   /** Distance along the ground between two world points (ignores their heights). */
@@ -770,6 +779,9 @@ export class Surface {
     return lerp(plane, h, smooth(16, 36, s));
   }
 
+  /** The colour of the ground in direction `up`, at height h, where it is this steep (0 level). */
+  groundTint!: (up: THREE.Vector3, h: number, slope: number, out: THREE.Color) => THREE.Color;
+
   private buildTerrain(): void {
     this.globe.build((d) => this.raw(d));
     const geo = this.globe.geometry();
@@ -783,20 +795,14 @@ export class Surface {
     const cHigh = new THREE.Color(g[2]);
     const cAcc = new THREE.Color(g[3]);
     const cRock = new THREE.Color(darken(g[0], 0.78));
-    const c = new THREE.Color();
     const R = this.globe.r;
     const C = this.globe.c;
     const lands = BIOMES[this.def.id];
     const tint = new THREE.Color();
-    for (let i = 0; i < p.count; i++) {
-      _p.fromBufferAttribute(p, i);
-      const up = _d.subVectors(_p, C);
-      const h = up.length() - R;
-      up.normalize();
+    this.groundTint = (up, h, slope, c) => {
       const x = up.x * R;
       const y = up.y * R;
       const z = up.z * R;
-      const slope = 1 - (nrm.getX(i) * up.x + nrm.getY(i) * up.y + nrm.getZ(i) * up.z);
       const t = clamp((h + this.def.hillAmp) / (this.def.hillAmp * 2.2), 0, 1);
       c.copy(cLow).lerp(cMid, smooth(0.2, 0.5, t)).lerp(cHigh, smooth(0.55, 0.9, t));
       if (this.def.id === 'dune') {
@@ -820,6 +826,16 @@ export class Surface {
         if (ac !== undefined) c.lerp(tint.setHex(ac), bb.outer * smooth(0.25, 0.6, this.noise2.noise(x * 0.09 + 7, y * 0.09, z * 0.09)) * 0.6);
       }
       if (slope > 0.28) c.lerp(cRock, smooth(0.28, 0.5, slope) * 0.8);
+      return c;
+    };
+    const c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      _p.fromBufferAttribute(p, i);
+      const up = _d.subVectors(_p, C);
+      const h = up.length() - R;
+      up.normalize();
+      const slope = 1 - (nrm.getX(i) * up.x + nrm.getY(i) * up.y + nrm.getZ(i) * up.z);
+      this.groundTint(up, h, slope, c);
       colors.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -834,7 +850,7 @@ export class Surface {
   groundAtP(p: THREE.Vector3, a = this.alt(p), radius = 0.4): number {
     if (this.cave?.contains(p, a)) return this.cave.floorAt(this.globe.up(p, _d2)) ?? this.globe.heightUnder(p);
     const d = this.globe.up(p, _d2);
-    let g = this.globe.heightAt(d);
+    let g = this.globe.heightAt(d) + this.swell(p);
     const R = this.globe.r;
     for (const c of this.colliders) {
       if (c.top <= g || c.top > a + 0.6) continue;

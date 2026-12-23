@@ -423,6 +423,18 @@ const S: Record<string, [string, string]> = {
   whaleRode: ['You have ridden on its back', 'Du har ridd på ryggen dens'],
   whaleTook: ['It has carried you round the world', 'Den har båret deg rundt kloden'],
   whaleGot: ['You caught all its stardust in one visit', 'Du fanget alt stjernestøvet på ett besøk'],
+  // the sand serpent
+  serpentSee: ['A sand serpent! Get going in front of it on your board, and ride its wave!', 'En sandslange! Få fart foran den på brettet, og ri på bølgen!'],
+  serpentNoBoard: ['A sand serpent! Its wave could be ridden, on a glide board.', 'En sandslange! Bølgen kan man ri på, med et svevebrett.'],
+  serpentOn: ['You are on its wave! The lights show where it turns.', 'Du er på bølgen! Lysene viser hvor den svinger.'],
+  serpentSoon: ['It is going to leap! Be heavy down the wave!', 'Den skal hoppe! Vær tung ned bølgen!'],
+  serpentUnder: ['It leapt right over you!', 'Den hoppet rett over deg!'],
+  serpentWhole: ['All the way round the world on one wave!', 'Hele veien rundt kloden på én bølge!'],
+  serpentLost: ['You lost the wave. It comes round again.', 'Du mistet bølgen. Den kommer rundt igjen.'],
+  serpentTitle: ['The sand serpent', 'Sandslangen'],
+  serpentRode: ['You have ridden its wave', 'Du har ridd på bølgen dens'],
+  serpentLeapt: ['It leapt over you, and you caught the wave again', 'Den hoppet over deg, og du tok igjen bølgen'],
+  serpentTook: ['You rode one wave round the world', 'Du red én bølge rundt kloden'],
   boardWhale: ['No gliding on a whale', 'Man glir ikke på en hval'],
   // the glide board
   pBoard: ['Take the glide board', 'Ta glidebrettet'],

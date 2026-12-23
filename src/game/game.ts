@@ -1036,6 +1036,7 @@ export class Game {
       }
       if (!this.overlay && !this.fade) {
         this.stepWhale(dt);
+        this.stepSerpent(dt);
         this.stepTrials(dt);
         this.stepLap(dt);
         const e = this.surface.song?.update(dt, this.time, { foot: this.mode === 'foot', pos: this.player.pos, noise: this.noise });
@@ -2344,7 +2345,9 @@ export class Game {
     const surf = this.surface!;
     const lap = surf.lap;
     const p = this.player.pos;
-    const e = lap.update(dt, { riding: this.board.on, foot: this.mode === 'foot', pos: p, prev: this.lapPrev, slow: this.extraTime ? 1.7 : 1 });
+    // (on the serpent's wave you may well come through the first gate: that is no start)
+    const surfing = !lap.running && !!surf.serpent?.riding;
+    const e = lap.update(dt, { riding: this.board.on && !surfing, foot: this.mode === 'foot', pos: p, prev: this.lapPrev, slow: this.extraTime ? 1.7 : 1 });
     this.lapPrev.copy(p);
     if (e) this.lapEvent(e);
     lap.show(this.state.board);
@@ -2435,6 +2438,80 @@ export class Game {
         if (e.kind === 'song') sfx.whale(near);
         else if (e.kind === 'dip') sfx.whaleDip(near);
         else if (e.dist < 40) sfx.whaleBreath(near);
+      }
+    }
+  }
+
+  /** The view tilts up while the serpent leaps over. */
+  private above = 0;
+  private toldSerpent = false;
+  private toldLost = false;
+
+  /** The sand serpent swims on, and you may be on its wave. */
+  private stepSerpent(dt: number): void {
+    const surf = this.surface!;
+    const snake = surf.serpent;
+    if (!snake) return;
+    const p = this.player;
+    const s = this.state;
+    const foot = this.mode === 'foot';
+    const busy = surf.lap.running || !!surf.trials.now || !!this.feast;
+    const evs = snake.update(dt, this.time, { pos: foot ? p.pos : this.ship.pos, riding: foot && this.board.on, busy, ship: this.ship.pos });
+    if (snake.state === 'away') return;
+    if (foot) snake.nudge(p.pos, dt);
+    const say2 = (key: string, icon: string, secs: number, extra = ''): void => {
+      this.hud.toast(`${icon} ${t(key)}${extra}`, secs);
+      say(t(key));
+    };
+    const first = (what: string): boolean => {
+      if (s.serpent.includes(what)) return false;
+      s.serpent.push(what);
+      return true;
+    };
+    if (foot && !this.toldSerpent && !busy && !snake.riding && !s.serpent.includes('rode') && snake.near(p.pos) < 60) {
+      this.toldSerpent = true;
+      say2(s.board ? 'serpentSee' : 'serpentNoBoard', '🐍', 6);
+    }
+    if (snake.riding) {
+      this.air = Math.max(this.air, 0.35); // (the wind in your face: no ride ends for want of air)
+      this.hud.status(`🐍 ${Math.min(100, Math.floor((snake.carried / snake.round) * 100))} %`);
+    }
+    for (const e of evs) {
+      if (e.kind === 'on') {
+        sfx.ring();
+        if (first('rode')) {
+          say2('serpentOn', '🐍', 5);
+          this.save();
+        }
+      } else if (e.kind === 'under') {
+        sfx.medal();
+        const got = first('leap');
+        if (got) s.inv.crystal += 2;
+        say2('serpentUnder', '🐍', 3, got ? ' +2 💎' : '');
+        if (got) {
+          this.hud.inventory(s, 'crystal');
+          this.save();
+        }
+      } else if (e.kind === 'whole') {
+        sfx.medal();
+        sfx.serpentCall(1);
+        const got = first('whole');
+        if (got) s.inv.crystal += 2;
+        say2('serpentWhole', '🐍', 5, got ? ' +2 💎' : '');
+        this.hud.inventory(s, 'crystal');
+        this.save();
+      } else if (e.kind === 'lost') {
+        if (!this.toldLost && !snake.told) say2('serpentLost', '🐍', 3);
+        this.toldLost = true;
+      } else if ('dist' in e) {
+        const near = clamp(1 - e.dist / 110, 0, 1);
+        if (near <= 0) continue;
+        if (e.kind === 'rumble') sfx.serpentRoll(near * near);
+        else if (e.kind === 'leap') sfx.serpentLeap(near);
+        else if (e.kind === 'dive') sfx.serpentDive(near);
+        else sfx.serpentCall(near);
+        if (e.kind === 'leap' && e.dist < 30 && foot) this.shake = Math.max(this.shake, 0.3);
+        if (e.kind === 'call' && snake.riding && !s.serpent.includes('leap')) say2('serpentSoon', '🐍', 2.5);
       }
     }
   }
@@ -2544,8 +2621,9 @@ export class Game {
     // on the board the camera falls back and the view widens with speed
     const rush = this.board.on ? clamp((this.board.speed - 6) / (TOP - 6), 0, 1) : 0;
     this.rush += (rush - this.rush) * dampFactor(3, dt);
-    const dist = 7.5 + 1.2 * this.peek + 2.2 * this.rush;
-    const pitch = Math.min(1.15, this.footPitch + 0.32 * this.peek);
+    this.above += ((surf.serpent?.overhead ?? 0) - this.above) * dampFactor(4, dt);
+    const dist = 7.5 + 1.2 * this.peek + 2.2 * this.rush + 3.5 * this.above;
+    const pitch = THREE.MathUtils.lerp(Math.min(1.15, this.footPitch + 0.32 * this.peek), 0.02, this.above * 0.8);
     const target = _v.copy(p.pos).addScaledVector(this.frameUp, 1.9);
     if (this.peek > 0.01) target.lerp(this.peekAt, 0.35 * this.peek);
     const cp = Math.cos(pitch);
@@ -2569,6 +2647,7 @@ export class Game {
       if (surf.alt(want) < g) surf.globe.setAlt(want, g);
     }
     surf.whale?.keepCamera(want);
+    surf.serpent?.keepCamera(want);
     // and out of the water
     const lvl = surf.waterAt(want);
     if (lvl !== null && surf.alt(want) < lvl + 0.6) surf.globe.setAlt(want, lvl + 0.6);
@@ -4152,6 +4231,24 @@ export class Game {
         this.carryFrame(p.pos);
       },
       whaleSpot: (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(this.surface!.whale!.mat).toArray(),
+      serpent: () => (this.surface?.serpent ? { ...this.surface.serpent.view(), done: [...this.state.serpent] } : null),
+      serpentCome: (s: number) => this.surface!.serpent!.come(s),
+      /** The ground at station s of the serpent's way, `side` metres to the left of it. */
+      serpentWay: (s: number, side = 0) => {
+        const g = this.surface!.globe;
+        const v = (): THREE.Vector3 => new THREE.Vector3();
+        const h = this.surface!.serpent!.headAt(s, { d: v(), f: v(), s: v() }, side, false);
+        return h.d.multiplyScalar(g.r + g.heightAt(h.d)).add(g.c).toArray();
+      },
+      heightHere: (q: number[]) => this.surface!.heightUnder(_v.fromArray(q)),
+      solidAt: (q: number[]) => !this.surface!.isOpen(this.surface!.globe.up(_v.fromArray(q), new THREE.Vector3()), 0.6),
+      /** Stands the ship at a world point, and tells where it stood. */
+      parkShip: (q: number[]) => {
+        const was = this.ship.pos.toArray();
+        this.ship.pos.fromArray(q);
+        return was;
+      },
+      serpentNear: (q: number[]) => this.surface!.serpent!.nearest(new THREE.Vector3().fromArray(q)),
       lamps: () => this.surface?.lamps.map((l) => ({ pos: l.pos.toArray(), t: l.t, dist: this.surface!.ground(l.pos, this.player.pos) })) ?? [],
       /** The glide board, the ride round this planet, and its gates (world points). */
       board: () => {

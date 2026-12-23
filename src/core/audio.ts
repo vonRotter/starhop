@@ -164,6 +164,22 @@ export const sfx = {
     tone(196, 0.9, 'sine', 0.06 + 0.14 * near, 160, 0.6);
   },
   whaleBreath: (near = 1) => noise(1.1, 0.06 + 0.26 * near, 500, 1500),
+  /** The sand serpent: sand rolling, its call before a leap, up out of the sand, and down into it. */
+  serpentRoll: (near = 1) => noise(0.7, 0.02 + 0.13 * near, 260, 180),
+  serpentCall: (near = 1) => {
+    const v = 0.05 + 0.13 * near;
+    tone(147, 0.5, 'triangle', v, 90);
+    tone(220, 0.9, 'triangle', v, 150, 0.45);
+    tone(110, 1.3, 'sine', v, 60, 0.1);
+  },
+  serpentLeap: (near = 1) => {
+    noise(1.4, 0.05 + 0.25 * near, 400, 1600);
+    tone(98, 1.6, 'sine', 0.05 + 0.12 * near, 120);
+  },
+  serpentDive: (near = 1) => {
+    noise(1.1, 0.05 + 0.3 * near, 900, 120);
+    tone(80, 0.6, 'sine', 0.05 + 0.2 * near, -40);
+  },
   /** The sun disc spinning up: a bright rising run. */
   sunDisc: () => {
     [523, 659, 784, 988, 1175].forEach((f, i) => tone(f, 0.5, 'sine', 0.16, 0, i * 0.12));

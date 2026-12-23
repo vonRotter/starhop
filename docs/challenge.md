@@ -132,6 +132,19 @@ jumps. Of the five stars, in one ride with no fall: practised players 4 or 5 (al
 5 (all five in 2 of 8), and 5 and 6 of the 8 rides ended with a fall. In a first version the stars hung still, and
 everybody had all five in 17 seconds; that is why they swing.
 
+### The sand serpent's wave
+
+It asks for three things, one after another. To be going already when the wave reaches you: somebody standing still is
+passed by. To read ahead: the serpent weaves, and its lights show the next bend. And to use the weight at the right
+moment: before a leap the wave rises, and only speed taken down its front carries you to where it comes back. The
+longer the ride, the faster it goes. Losing the wave costs nothing, and it comes round again within a minute.
+
+Simulated players (`tests/serpent.mjs`): over four runs the practised caught it in 27
+visits of 32 and rode it all the way round in 16; newcomers caught it in 5 of 8 every time and stayed on for about 90 m
+of 675. In a separate probe, practised players who never used the weight got all the way round in 0 of 8. The simulated
+players know the exact line of the way
+ahead, which a person has to read from the lights, so the practised numbers are likely too good.
+
 ### The mystery: the giant's song
 
 Four bells and three dark jewels stand before the sleeping giant on Frost. Each planet has a piece of

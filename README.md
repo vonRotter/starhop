@@ -60,6 +60,15 @@ you up to the stardust that swings over its back. It comes about 75 s after you 
 high during rides and trials, and nothing depends on it. The log remembers a ride, a whole round, and all the stardust;
 the last two give two crystals each, once.
 
+**The sand serpent.** After a sandstorm on Dune a serpent comes up and swims twice round the planet just under the
+sand, with a wave of sand in front of it (`src/game/serpent.ts`). The wave is ground that moves: the board, your feet,
+the camera, and the drawn sand all ask the same function (`swell`). Be on the glide board and going when it reaches
+you, and it carries you, faster than you can push. Its lit feelers show where it turns. Three times on its way round it
+leaps right over you, and the wave is gone until it has dived: be heavy down the wave before the leap, and your speed
+takes you on to where the wave comes back. It comes after the first storm and then after every other one, no storm
+begins while it is up, and nothing depends on it. The log remembers a ride, a leap, and one wave all the way round;
+the last two give two crystals each, once.
+
 **The giant's song.** A mystery across all four planets, told by places and never by a marker
 (`src/game/mystery.ts`). The log gets a notebook page once you have found something; it writes down
 only what you have seen, and gives a hint when you press for one. The answer differs from game to game.
@@ -207,6 +216,7 @@ of star fruit, ice and crystals count whatever you carry, wherever you got it).
 `tests/board.mjs` rides the glide board: finding it, what the hills give, spins, crashes, where it does not go, and a
 ride round every planet by practised and newcomer riders (`PROBE=1 node tests/board.mjs frost` prints the numbers for one).
 `tests/whale.mjs` rides the sky whale: when it comes and goes, boarding, staying on, its breath, and keeping out of the way.
+`tests/serpent.mjs` rides the sand serpent's wave: when it comes, its way round, catching the wave, the leaps, and keeping out of the way.
 The challenge tests play with simulated players that see things late and make slips (`tests/kit.mjs`; the
 numbers are assumptions): `tests/creatures.mjs` (each creature's habit), `tests/trials.mjs` (each trial;
 `node tests/trials.mjs perch` runs one), `tests/mystery.mjs` (the whole song, wrong tries, hints, saves at each

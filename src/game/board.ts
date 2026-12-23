@@ -30,6 +30,8 @@ const SLOPE = 1.7;
 const HEAVY = 2.6;
 /** How fast it spins in the air (radians a second). */
 const SPIN = 8.2;
+/** How fast moving ground (the serpent's wave) takes the board along (per second); a heavy one ploughs through. */
+const CARRY = 1.6;
 const TAU = Math.PI * 2;
 
 export interface RideInput {
@@ -128,8 +130,8 @@ export class Board {
   }
 
   /** The surface the board rides on: ground, or water. */
-  private under(p: THREE.Vector3, surf: Surface): number {
-    const g = surf.heightUnder(p);
+  private under(p: THREE.Vector3, surf: Surface, later = false): number {
+    const g = later ? surf.globe.heightUnder(p) + surf.swell(p, true) : surf.heightUnder(p);
     const l = surf.waterAt(p);
     return l === null ? g : Math.max(g, l);
   }
@@ -179,6 +181,14 @@ export class Board {
       if (Math.abs(vf) < 0.8 && Math.abs(f.push) < 0.1 && !f.heavy && steep < 0.12) vf = vs = 0;
       p.vx = vf * fx + vs * fz;
       p.vz = vf * fz - vs * fx;
+      const k = surf.serpent?.flow(p.pos, _b) ?? 0;
+      if (k > 0) {
+        const to = _b.length();
+        const d = w.lv(_b.divideScalar(to), _c);
+        const add = (to - p.vx * d.x - p.vz * d.z) * (1 - Math.exp(-CARRY * k * (f.heavy ? 0.2 : 1) * dt));
+        p.vx += d.x * add;
+        p.vz += d.z * add;
+      }
       this.lean += (clamp(f.steer * Math.min(1, v / 9), -1, 1) - this.lean) * dampFactor(8, dt);
       if (f.jump) {
         p.vy = Math.max(0, this.rise) + 8.2;
@@ -238,7 +248,7 @@ export class Board {
       this.rise += (r - this.rise) * dampFactor(14, dt);
       // does the ground drop away faster than you would fall? then you fly
       const look = 0.2;
-      const ahead = this.under(_a.copy(p.pos).add(w.wv(p.vx * look, 0, p.vz * look, _b)), surf);
+      const ahead = this.under(_a.copy(p.pos).add(w.wv(p.vx * look, 0, p.vz * look, _b)), surf, true);
       const fall = ground + this.rise * look - 0.5 * g * look * look;
       if (pa > ground + 0.7 || (v > 7 && fall > ahead + 0.24)) {
         p.onGround = false;

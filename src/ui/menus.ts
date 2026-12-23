@@ -59,6 +59,11 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
       for (const [k, w] of [['rode', 'whaleRode'], ['round', 'whaleTook'], ['dust', 'whaleGot']]) html += `<div>${s.whale.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
       html += '</div>';
     }
+    if (s.serpent.length) {
+      html += `<div class="qcard"><h3>🐍 ${t('serpentTitle')}</h3>`;
+      for (const [k, w] of [['rode', 'serpentRode'], ['leap', 'serpentLeapt'], ['whole', 'serpentTook']]) html += `<div>${s.serpent.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
+      html += '</div>';
+    }
     if (Object.keys(s.laps).length) {
       html += `<div class="qcard"><h3>🛹 ${t('laps')}</h3>`;
       for (const p of PLANETS) {
