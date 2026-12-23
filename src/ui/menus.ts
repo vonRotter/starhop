@@ -4,6 +4,7 @@ import { placesOn } from '../game/places';
 import { MINDS } from '../game/behave';
 import { NOTES, songHints, songOf, songPic, type Sign } from '../game/mystery';
 import { TRIALS } from '../game/trials';
+import { LAPS } from '../game/lap';
 import { NPC_HOME, QUESTS, RACE_MEDALS, RECIPES, canAfford, owns, questDone, type GameState, type NpcId, type Recipe } from '../game/state';
 
 export type LogTab = 'quests' | 'finds' | 'planets' | 'gear' | 'song';
@@ -50,6 +51,15 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
       for (const d of TRIALS) {
         const b = s.trials[d.id];
         html += `<div>${b === undefined ? `☆ ❔ <small>${t(d.planet)}</small>` : `${b <= d.par ? '🌟' : '⭐'} ${d.icon} ${t(`trial_${d.id}`)}: ${b.toFixed(1)} s${b <= d.par ? '' : ` <small>🌟 ${d.par} s</small>`}`}</div>`;
+      }
+      html += '</div>';
+    }
+    if (Object.keys(s.laps).length) {
+      html += `<div class="qcard"><h3>🛹 ${t('laps')}</h3>`;
+      for (const p of PLANETS) {
+        const b = s.laps[p.id];
+        const par = LAPS[p.id].par;
+        html += `<div>${b === undefined ? `☆ ${t(p.id)}` : `${b <= par ? '🌟' : '⭐'} ${t(p.id)}: ${b.toFixed(1)} s${b <= par ? '' : ` <small>🌟 ${par} s</small>`}`}</div>`;
       }
       html += '</div>';
     }
@@ -118,6 +128,7 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
     ['🚀', 'gearShip', true],
     ['🔍', s.scanner2 ? 'gearScanner2' : 'gearScanner', true],
     ['🎒', s.upgrades.includes('superjet') ? 'gearSuperjet' : 'gearJetpack', s.jetpack],
+    ['🛹', 'gearBoard', s.board],
     ['🌀', 'gearHyper', s.hyperdrive],
     ['⚡', 'gearBoost', s.upgrades.includes('boost')],
     ['🔋', 'gearTank', s.upgrades.includes('tank')],

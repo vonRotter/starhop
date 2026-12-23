@@ -70,6 +70,11 @@ export class Bean {
   frame: THREE.Quaternion | null = null;
   /** Raises the scanner in the right hand. */
   scanning = false;
+  /** On the glide board (0 or 1): stands sideways, knees bent, arms out; leaning, and how low. */
+  ride = 0;
+  rideLean = 0;
+  rideLow = 0;
+  private low = 0;
   /** Waves with the left hand. */
   wave = false;
   readonly jetFlames: THREE.Mesh[] = [];
@@ -305,6 +310,15 @@ export class Bean {
       a.sh.rotation.z = ease(a.sh.rotation.z, z, dt);
       a.el.rotation.x = ease(a.el.rotation.x, el, dt);
     }
+    if (this.ride) this.ridePose(dt);
+    else {
+      this.pivot.rotation.set(0, 0, 0);
+      for (let i = 0; i < 2; i++) {
+        this.legs[i].position.x = i === 0 ? -0.17 : 0.17;
+        this.legs[i].position.z = 0;
+        this.legs[i].rotation.y = this.legs[i].rotation.z = 0;
+      }
+    }
     this.scanner.visible = this.scanning;
     if (this.scanning) this.scanGlow.scale.setScalar(0.85 + Math.sin(this.wavePhase * 1.6) * 0.15);
     const stretch = grounded ? 1 : 1 + THREE.MathUtils.clamp(vy * 0.012, -0.12, 0.18);
@@ -327,6 +341,24 @@ export class Bean {
       if (jet) f.scale.set(1, 0.8 + Math.random() * 0.5, 1);
     }
     if (this.prop) this.prop.rotation.y += dt * 9;
+  }
+
+  /** Side on to the way you go, one foot in front, low when heavy; the arms balance the turn. */
+  private ridePose(dt: number): void {
+    this.low = ease(this.low, this.rideLow, dt, 12);
+    const lean = this.rideLean;
+    this.pivot.rotation.set(0.12 + this.low * 0.3, 0.95, -lean * 0.3, 'YXZ');
+    this.pivot.position.y = -0.03 - this.low * 0.14;
+    for (let i = 0; i < 2; i++) {
+      const s = i === 0 ? -1 : 1;
+      // the legs hang from the group: one towards the nose, one towards the tail
+      this.legs[i].position.set(s * 0.04, LEG + 0.04, s * 0.27);
+      this.legs[i].rotation.set(s * -0.22, 0.95, 0);
+      const a = this.arms[i];
+      a.sh.rotation.x = ease(a.sh.rotation.x, -0.25 + this.low * 0.7, dt);
+      a.sh.rotation.z = ease(a.sh.rotation.z, s * (1.25 - this.low * 0.55) + lean * 0.45, dt);
+      a.el.rotation.x = ease(a.el.rotation.x, -0.35 - this.low * 0.4, dt);
+    }
   }
 }
 

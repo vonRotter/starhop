@@ -43,6 +43,16 @@ a gold time. The first star gives two crystals, all six give the starlight ship 
 hard bumps dent the ship; the third forces it down, and it is mended when it lands. *Extra time* in
 Options slows everything that is timed.
 
+**The glide board.** It lies on a stand beside Pip's workbench from the start of the game (`src/game/board.ts`).
+It hovers, so the hills do the work: hold the weight button down a slope and let go up the next one, and you gain
+speed; over a crest you leave the ground. Turn left or right in the air to spin (a full turn landed gives speed,
+landing sideways halves it). Hitting something solid at speed throws you off and costs nothing else. It glides
+over water, works with each planet's own gravity and roundness, and is left behind in the cave and in star trials.
+**Round the world** (`src/game/lap.ts`): one ride on each planet, through gates on a great circle back to where you
+began, with waves in the ground to gain speed on. The first gate starts it, from either side. A gate you go past
+costs 3 s and the ride goes on. Gold times: Pebble 31 s, Bloom 34 s, Frost 32 s, Dune 39 s. Your best ride comes
+along as a ghost, and each planet's first ride gives two crystals and a colour in the board's trail.
+
 **The giant's song.** A mystery across all four planets, told by places and never by a marker
 (`src/game/mystery.ts`). The log gets a notebook page once you have found something; it writes down
 only what you have seen, and gives a hint when you press for one. The answer differs from game to game.
@@ -141,6 +151,9 @@ software rendering; the numbers only compare the levels.
 | Jump (hold in the air: jetpack) | Space | A |
 | Use, talk, get in, collect, workbench (hold for sensors) | E | X |
 | Scan (hold) | F or right mouse | RT / LT |
+| Glide board on / off | Q | B |
+| On the board: push and brake / turn (in the air: spin) | W S / A D | left stick |
+| On the board: heavy (hold) / jump | Shift / Space | LB / A |
 | Quest log / pause / read aloud | J / Esc / V | View or Y / Start |
 
 Fly into a planet's glow to land on it; fly up high to go back to space. The autopilot flies to
@@ -184,6 +197,8 @@ says so in English and Norwegian, and that a save from before keeps the progress
 of star fruit, ice and crystals count whatever you carry, wherever you got it).
 `tests/island.mjs` checks what the island hears: a quest handed in, an old save filled in, nothing without a profile.
 `tests/interact.mjs` uses all four (keyboard and pad for the telescope).
+`tests/board.mjs` rides the glide board: finding it, what the hills give, spins, crashes, where it does not go, and a
+ride round every planet by practised and newcomer riders (`PROBE=1 node tests/board.mjs frost` prints the numbers for one).
 The challenge tests play with simulated players that see things late and make slips (`tests/kit.mjs`; the
 numbers are assumptions): `tests/creatures.mjs` (each creature's habit), `tests/trials.mjs` (each trial;
 `node tests/trials.mjs perch` runs one), `tests/mystery.mjs` (the whole song, wrong tries, hints, saves at each

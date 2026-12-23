@@ -48,6 +48,8 @@ export interface TrialEvent {
 /** What the trials need to know about the player each step. */
 export interface TrialPlayer {
   foot: boolean;
+  /** On the glide board: a trial's ring is only a ring on the ground then. */
+  ride: boolean;
   /** The astronaut's feet, or the ship. */
   pos: THREE.Vector3;
   prev: THREE.Vector3;
@@ -156,7 +158,7 @@ abstract class Trial {
 
   /** The clock of a trial on foot: stand in the ring, step out, reach the star. */
   protected footClock(dt: number, pl: TrialPlayer, start: THREE.Vector3, far: number): TrialEvent | null {
-    if (!pl.foot) {
+    if (!pl.foot || pl.ride) {
       if (!this.running) return null;
       this.running = false;
       return this.ev('over');

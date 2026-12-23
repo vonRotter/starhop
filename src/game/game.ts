@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { couch, mountBackButton } from '../couch';
-import { setHum, setMusic, setMusicOn, sfx, unlockAudio, type MusicArea } from '../core/audio';
+import { setGlide, setHum, setMusic, setMusicOn, sfx, unlockAudio, type MusicArea } from '../core/audio';
 import { getLang, onLangChange, setLang, t, type Lang } from '../core/i18n';
 import { Input, type Action, type FlightInput, type FootInput } from '../core/input';
 import { clamp, dampFactor, rand } from '../core/math';
@@ -10,6 +10,8 @@ import { hasVoice, say, setVoice, stopVoice, voiceOn } from '../core/voice';
 import { Hud, keyCap, RES_ICON, type Marker } from '../ui/hud';
 import { itemName, renderCraft, renderLog, type LogTab } from '../ui/menus';
 import { portraits, thumbnails } from '../ui/thumbs';
+import { Board, TOP, TRAIL, type RideWorld } from './board';
+import { LAPS, type LapEvent } from './lap';
 import { Bean, CHAR_HEIGHT } from './models';
 import { HOSTILE, PLANETS, SPECIES, STORM_RADIUS, SUN_RADIUS, planetById, type PlanetDef, type PlanetId, type ResourceId } from './planets';
 import { PLACES, hushStone, placesOn, type PlaceRt } from './places';
@@ -22,7 +24,7 @@ import { Lander } from './lander';
 import { FEAST, captions } from './ending';
 import { STARS_DIR, songHints, type SongEvent } from './mystery';
 import { PERCH_RING, TRIALS, type TrialEvent } from './trials';
-import { CEILING, Surface, type Creature, type PlaceUse, type Placed, type ResourceNode, type Scannable } from './surface';
+import { CEILING, Surface, type Creature, type PlaceUse, type Placed, type ResourceNode, type SandStorm, type Scannable } from './surface';
 import {
   NPC_HOME,
   PAINT_COLORS,
@@ -88,6 +90,9 @@ export interface BotOut {
   away?: boolean;
   run?: boolean;
   jump?: boolean;
+  /** Step on or off the glide board; heavy while on it. */
+  board?: boolean;
+  tuck?: boolean;
   use?: boolean;
   scan?: boolean;
   /** Flight. */
@@ -128,6 +133,7 @@ export class Game {
   surface: Surface | null = null;
   readonly ship = new Ship();
   readonly bean = new Bean(COLORS.sky, { helmet: true });
+  readonly board = new Board();
   state: GameState = newState();
   mode: Mode = 'title';
   overlay: Overlay = 'title';
@@ -249,6 +255,7 @@ export class Game {
     this.input = new Input(this.renderer.domElement);
     this.bean.group.scale.setScalar(BEAN_SCALE);
     this.bean.frame = this.frameQ;
+    this.board.model.scale.setScalar(BEAN_SCALE);
     this.beam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.05, 0.05, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x4cfcd2, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -760,6 +767,8 @@ export class Game {
       this.surface = null;
     }
     this.bean.group.removeFromParent();
+    this.stepOff(false);
+    this.board.trail.mesh.removeFromParent();
     this.beam.removeFromParent();
   }
 
@@ -816,6 +825,11 @@ export class Game {
     this.air = 1;
     this.stormPhase = '';
     this.surface = surf;
+    surf.lap.best = s.rides[id] ?? null;
+    this.board.trail.clear();
+    surf.scene.add(this.board.trail.mesh);
+    this.paintTrail();
+    if (surf.boardStand) surf.boardStand.board.visible = !s.board;
     surf.markPlaces(s.places, s.echoes);
     surf.onSound = (name, dist) => {
       if (dist < 30 && this.mode === 'foot') sfx[name]();
@@ -963,7 +977,7 @@ export class Game {
         this.closeScope();
       } else if (i.pressed('pause')) {
         this.showOverlay('pause');
-      } else if (i.pressed('log') || (this.mode === 'foot' && i.pressed('target'))) {
+      } else if (i.pressed('log')) {
         this.openLog();
       } else {
         this.updateFade(dt);
@@ -1020,6 +1034,7 @@ export class Game {
       }
       if (!this.overlay && !this.fade) {
         this.stepTrials(dt);
+        this.stepLap(dt);
         const e = this.surface.song?.update(dt, this.time, { foot: this.mode === 'foot', pos: this.player.pos, noise: this.noise });
         if (e) this.songEvent(e);
       }
@@ -1104,7 +1119,7 @@ export class Game {
         my = 1;
       }
     }
-    return { moveX: mx, moveY: my, lookX: 0, lookY: 0, jumpHeld: !!b.jump, run: !!b.run, useHeld: !!b.use, scanHeld: !!b.scan };
+    return { moveX: mx, moveY: my, lookX: 0, lookY: 0, jumpHeld: !!b.jump, run: !!b.run, tuck: !!b.tuck, useHeld: !!b.use, scanHeld: !!b.scan };
   }
 
   /** Whether an action was pressed just now (by the player or a test player). */
@@ -1114,6 +1129,7 @@ export class Game {
     const w = this.botWas;
     if (a === 'jump') return !!b.jump && !w?.jump;
     if (a === 'use') return !!b.use && !w?.use;
+    if (a === 'board') return !!b.board && !w?.board;
     if (a === 'land') return !!b.land && !w?.land;
     return false;
   }
@@ -1506,7 +1522,7 @@ export class Game {
     const surf = this.surface!;
     const foot = this.mode === 'foot';
     const pos = foot ? this.player.pos : this.ship.pos;
-    const evs = surf.trials.update(dt, this.time, { foot, pos, prev: this.trialPrev, slow: this.extraTime ? 1.7 : 1, hit: (from, force) => this.knock(from, force) });
+    const evs = surf.trials.update(dt, this.time, { foot, ride: this.board.on, pos, prev: this.trialPrev, slow: this.extraTime ? 1.7 : 1, hit: (from, force) => this.knock(from, force) });
     this.trialPrev.copy(pos);
     for (const e of evs) this.trialEvent(e);
   }
@@ -1704,7 +1720,8 @@ export class Game {
     this.save();
   }
 
-  private board(): void {
+  private boardShip(): void {
+    this.stepOff(false);
     this.bean.group.removeFromParent();
     this.beam.visible = false;
     this.mode = 'air';
@@ -1872,6 +1889,8 @@ export class Game {
       f.jumpHeld = false;
     }
     if (this.safe > 0) this.safe -= dt;
+    if (this.hit('board') && !reeling) this.toggleBoard();
+    if (this.board.on) return this.updateRide(dt, f);
     // move relative to the camera
     const fx = Math.sin(this.footYaw);
     const fz = Math.cos(this.footYaw);
@@ -1911,15 +1930,7 @@ export class Game {
     let status: string | null = slip ? `⛸ ${t('slippery')}` : this.swimming ? `🌊 ${t('swimming')}` : null;
     if (surf.storm) {
       const st = surf.storm;
-      if (st.phase !== this.stormPhase) {
-        if (this.stormPhase) {
-          const key = st.phase === 'warn' ? 'stormSoon' : st.phase === 'storm' ? 'sandstorm' : 'stormOver';
-          this.hud.toast(t(key), 3.5);
-          say(t(key));
-          if (st.phase !== 'calm') sfx.wind();
-        }
-        this.stormPhase = st.phase;
-      }
+      this.stormWord(st.phase);
       if (st.amount > 0.3) {
         if (surf.sheltered(p.pos)) status = `🪨 ${t('sheltered')}`;
         else {
@@ -1997,10 +2008,17 @@ export class Game {
     this.bean.scanning = !!this.scanAim;
     this.bean.update(dt, clamp(hs / 6, 0, 1.4), p.onGround, p.vy, p.jetting);
     this.hud.jet(s.jetpack && (p.jetFuel < 0.999 || p.jetting), p.jetFuel);
+    this.afterFoot(dt, f);
+  }
 
+  /** What follows every step on foot or on the board: things to use, places, air, helpers, and the camera. */
+  private afterFoot(dt: number, f: FootInput): void {
+    const surf = this.surface!;
+    const p = this.player;
     this.interact(dt, f.useHeld, f.scanHeld);
     this.checkPlaces();
-    this.checkLand();
+    // (its message would cover the next gate; a land is met again soon enough)
+    if (!surf.lap.running) this.checkLand();
     this.updateAirMeter(dt);
 
     // Pip and Bolt turn to watch you, and wave when you come close
@@ -2026,8 +2044,9 @@ export class Game {
    * Something hit the astronaut: thrown back from it, dizzy for a moment, and one thing falls out
    * of the bag. Never worse than that, and never twice in a row.
    */
-  knock(from: THREE.Vector3, force: number): void {
+  knock(from: THREE.Vector3, force: number, spill = true): void {
     if (this.safe > 0 || this.fade) return;
+    this.stepOff(false);
     const surf = this.surface!;
     const p = this.player;
     const s = this.state;
@@ -2047,7 +2066,7 @@ export class Game {
     for (let k = 0; k < 14; k++) surf.fx.emit(surf.lift(p.pos, 1), _v.set(rand(-4, 4), rand(1, 5), rand(-4, 4)), 0xffe47a, 1, 0.7, { g: 9 });
     // what you have most of
     const r = (Object.keys(RES_ICON) as ResourceId[]).reduce((a, b) => (s.inv[b] > s.inv[a] ? b : a));
-    if (s.inv[r] > 0) {
+    if (spill && s.inv[r] > 0) {
       s.inv[r] -= 1;
       this.hud.inventory(s, r);
       this.hud.toast(`−1 ${RES_ICON[r]}`, 1.6);
@@ -2085,6 +2104,7 @@ export class Game {
         t('airOut'),
         () => {
           // back beside the ship, a little lighter
+          this.stepOff(false);
           const lost: string[] = [];
           for (const r of Object.keys(RES_ICON) as ResourceId[]) {
             if (s.inv[r] > 0) {
@@ -2109,6 +2129,303 @@ export class Game {
     }
   }
 
+  /** Says when a sandstorm is coming, here, and gone. */
+  private stormWord(phase: SandStorm['phase']): void {
+    if (phase !== this.stormPhase) {
+      if (this.stormPhase) {
+        const key = phase === 'warn' ? 'stormSoon' : phase === 'storm' ? 'sandstorm' : 'stormOver';
+        this.hud.toast(t(key), 3.5);
+        say(t(key));
+        if (phase !== 'calm') sfx.wind();
+      }
+      this.stormPhase = phase;
+    }
+  }
+
+  // ================================================================== the glide board
+
+  private takeBoard(): void {
+    const s = this.state;
+    const st = this.surface!.boardStand!;
+    s.board = true;
+    st.board.visible = false;
+    sfx.quest();
+    const msg = t(this.input.device === 'gamepad' ? 'gotBoardPad' : 'gotBoard');
+    this.hud.toast(`🛹 ${msg}`, 4.5);
+    say(t('gotBoardSay'));
+    this.save();
+  }
+
+  /** Why the board cannot be used right here (a text key), or null. */
+  private noBoard(): string | null {
+    const surf = this.surface!;
+    if (this.inCave) return 'boardCave';
+    const tr = surf.trials.now;
+    if (tr && tr.def.id !== 'arches' && tr.def.id !== 'perch') return 'boardTrial';
+    return null;
+  }
+
+  private toggleBoard(): void {
+    if (!this.state.board) return;
+    if (this.board.on) return this.stepOff(true);
+    const no = this.noBoard();
+    if (no) {
+      sfx.deny();
+      this.hud.toast(t(no), 2);
+      return;
+    }
+    const surf = this.surface!;
+    const p = this.player;
+    this.board.mount(this.footYaw, p);
+    surf.scene.add(this.board.model);
+    this.footPitch = Math.min(this.footPitch, 0.35);
+    this.bean.squash(0.75);
+    sfx.boardOn();
+    if (!this.toldHeavy && Object.keys(this.state.laps).length === 0) {
+      this.toldHeavy = true;
+      this.hud.toast(t(this.input.device === 'gamepad' ? 'boardHowPad' : 'boardHow'), 6);
+      say(t('boardHowSay'));
+    }
+  }
+  /** How to get speed from the hills has been told since the game was opened. */
+  private toldHeavy = false;
+
+  private stepOff(sound: boolean): void {
+    if (!this.board.on) return;
+    this.board.off();
+    this.board.model.removeFromParent();
+    setGlide(0, false, false);
+    this.bean.ride = 0;
+    if (sound) sfx.boardOff();
+  }
+
+  /** The last landings: how long in the air, full turns, and how it went (tests). */
+  private readonly landings: { air: number; turns: number; how: string }[] = [];
+
+  /** One step on the board (see board.ts for how it moves). */
+  private updateRide(dt: number, f: FootInput): void {
+    const surf = this.surface!;
+    const p = this.player;
+    const b = this.board;
+    if (this.noBoard()) {
+      const why = this.noBoard()!;
+      this.hud.toast(t(why), 2);
+      this.stepOff(true);
+      return this.afterFoot(dt, f);
+    }
+    // use and scan need your feet on the ground
+    if ((this.hit('use') && this.canUse) || (f.scanHeld && this.canScan)) {
+      this.stepOff(true);
+      return this.afterFoot(dt, f);
+    }
+    const st = surf.storm;
+    let status: string | null = surf.slippery(p.pos) && p.onGround ? `⛸ ${t('slippery')}` : null;
+    let wind: THREE.Vector3 | null = null;
+    if (st) {
+      this.stormWord(st.phase);
+      if (st.amount > 0.3) {
+        if (surf.sheltered(p.pos)) status = `🪨 ${t('sheltered')}`;
+        else {
+          wind = _v3.copy(st.windW).multiplyScalar(st.amount * 4).clone();
+          status = `!🌪 ${t('sandstorm')}`;
+        }
+      }
+    }
+    this.hud.status(status);
+    this.hud.jet(false);
+    // looking with the mouse or the arrows turns the board as well, as it turns your steps on foot
+    // (in the air it only turns your head: the footYaw line above has done that)
+    if (p.onGround) b.yaw -= f.lookX;
+    const sh = this.ship.pos;
+    const world: RideWorld = {
+      surf,
+      wv: (x, y, z, out) => this.wv(x, y, z, out),
+      lv: (v, out) => this.lv(v, out),
+      gravity: 24 * surf.def.gravity * surf.trials.pull(p.pos),
+      wind,
+      keepOut: (q) => {
+        const a = surf.alt(q);
+        if (surf.ground(q, sh) >= 2.8 || a >= surf.alt(sh) + 0.6) return;
+        const g = surf.globe;
+        const sd = g.up(sh, _v2);
+        g.step(sd, g.towards(sd, g.up(q, _v3), _v3), 2.8, _v);
+        q.copy(g.c).addScaledVector(_v, g.r + a);
+      },
+    };
+    const evs = b.ride(dt, { steer: f.moveX, push: f.moveY, heavy: f.tuck, jump: this.hit('jump') }, p, world);
+    this.carryFrame(p.pos);
+    this.inCave = surf.inCave(p.pos);
+    this.swimming = false;
+    for (const e of evs) {
+      if (e.kind === 'jump') {
+        sfx.jump();
+        this.bean.squash(1.25);
+      } else if (e.kind === 'scrape') {
+        if (this.scrapeFor <= 0) sfx.bump();
+        this.scrapeFor = 0.4;
+      } else if (e.kind === 'crash') {
+        this.knock(e.at, clamp(e.speed * 0.45, 5, 9), false);
+        this.safe = 0.6;
+        return this.afterFoot(dt, f);
+      } else {
+        this.landings.push({ air: e.air, turns: e.turns, how: e.how });
+        if (this.landings.length > 40) this.landings.shift();
+        if (e.air < 0.3) continue;
+        this.bean.squash(e.how === 'flat' ? 0.7 : 0.82);
+        if (e.how === 'sideways') sfx.skid();
+        else sfx.touch();
+        if (e.turns > 0) {
+          sfx.spin();
+          this.hud.toast(`🌀 ${e.turns * 360}°`, 1.4);
+        }
+        this.boardPuff(e.how === 'flat' ? 10 : 16, e.turns > 0 ? 0xffe47a : surf.def.ground[2]);
+      }
+    }
+    if (this.scrapeFor > 0) this.scrapeFor -= dt;
+    // the astronaut stands sideways on it, knees bent, arms out
+    const tilt = b.pose(dt, this.time, p, world, this.frameQ, this.frameUp);
+    const bean = this.bean;
+    bean.group.position.copy(b.model.position).addScaledVector(this.frameUp, 0.08);
+    bean.ride = 1;
+    bean.rideLean = b.lean;
+    bean.rideLow = b.heavy ? 1 : p.onGround ? 0.25 : 0;
+    bean.targetYaw = b.yaw + b.spin;
+    bean.yaw = bean.targetYaw;
+    bean.scanning = false;
+    bean.update(dt, 0, true, 0);
+    bean.group.quaternion.premultiply(tilt);
+    // spray from the tail when it carves hard, and off the water
+    const v = b.speed;
+    const lvl = surf.waterAt(p.pos);
+    if (p.onGround && v > 8 && Math.random() < dt * (Math.abs(b.lean) > 0.6 ? 40 : lvl !== null ? 26 : 6)) {
+      _v.copy(p.pos).add(this.wv(-Math.sin(b.yaw) * 1, 0.15, -Math.cos(b.yaw) * 1, _v2));
+      surf.fx.emit(_v, _v2.set(rand(-1.5, 1.5), rand(1, 3), rand(-1.5, 1.5)), lvl !== null ? 0xdff4ff : surf.def.ground[2], 0.5, 0.6, { g: 7, grow: 0.8 });
+    }
+    // the view follows the board
+    const lag = dampFactor(p.onGround ? 7 : 2.5, dt);
+    this.footYaw += Math.atan2(Math.sin(b.yaw - this.footYaw), Math.cos(b.yaw - this.footYaw)) * lag;
+    this.noise = v > 12 ? 2 : v > 1 ? 1 : 0;
+    setGlide(clamp(0.12 + v / TOP, 0, 1), b.heavy, !p.onGround);
+    this.afterFoot(dt, f);
+  }
+  private scrapeFor = 0;
+  /** Something is in reach to use or to scan (the board is left for it). */
+  private canUse = false;
+  private canScan = false;
+
+  private boardPuff(n: number, color: number): void {
+    const surf = this.surface!;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      surf.fx.emit(surf.lift(this.player.pos, 0.2, _v), _v2.set(Math.cos(a) * 4, rand(0.8, 2), Math.sin(a) * 4), color, 0.7, 0.55, { grow: 1, drag: 2 });
+    }
+  }
+
+  /** The trail carries the colours of the worlds ridden round. */
+  private paintTrail(): void {
+    this.board.trail.paint(PLANETS.filter((p) => this.state.laps[p.id] !== undefined).map((p) => TRAIL[p.id]));
+  }
+
+  private stepLap(dt: number): void {
+    const surf = this.surface!;
+    const lap = surf.lap;
+    const p = this.player.pos;
+    const e = lap.update(dt, { riding: this.board.on, foot: this.mode === 'foot', pos: p, prev: this.lapPrev, slow: this.extraTime ? 1.7 : 1 });
+    this.lapPrev.copy(p);
+    if (e) this.lapEvent(e);
+    lap.show(this.state.board);
+  }
+  private readonly lapPrev = new THREE.Vector3();
+
+  private lapEvent(e: LapEvent): void {
+    const s = this.state;
+    const surf = this.surface!;
+    const id = surf.def.id;
+    if (e.kind === 'start') {
+      sfx.ring();
+      this.raceMsg = 0;
+      this.air = 1; // a deep breath to start with
+      const msg = t('lapStart', { p: t(id) });
+      this.hud.toast(`🌍 ${msg}`, 2.5);
+      say(msg);
+    } else if (e.kind === 'gate') {
+      sfx.ring();
+      // a breath of air at every gate, where air runs out
+      this.air = Math.min(1, this.air + 0.12);
+    } else if (e.kind === 'miss') {
+      sfx.deny();
+      this.hud.toast(t('lapMiss'), 1.6);
+    } else if (e.kind === 'over') {
+      if (this.mode === 'foot') this.hud.toast(t('lapOver'), 2.5);
+    } else {
+      const time = Math.round(e.time * 10) / 10;
+      const first = s.laps[id] === undefined;
+      const record = first || time < s.laps[id];
+      const gold = time <= LAPS[id].par;
+      if (record) {
+        s.laps[id] = time;
+        s.rides[id] = surf.lap.last;
+        surf.lap.best = surf.lap.last;
+      }
+      const best = s.laps[id];
+      const msg = t(gold ? 'lapGold' : record && !first ? 'lapRecord' : 'lapDone', { t: time.toFixed(1), p: t(id) });
+      this.hud.toast(`${gold ? '🌟' : '⭐'} ${msg}`, 4);
+      say(msg);
+      if (gold) sfx.medal();
+      else sfx.star();
+      if (first) {
+        s.inv.crystal += 2;
+        this.hud.inventory(s, 'crystal');
+        this.paintTrail();
+        const all = PLANETS.every((p) => s.laps[p.id] !== undefined);
+        setTimeout(() => {
+          if (all) sfx.medal();
+          this.hud.toast(`🛹 ${t(all ? 'lapAll' : 'lapTrail')}`, 4);
+          say(t(all ? 'lapAll' : 'lapTrail'));
+        }, 4200);
+      }
+      this.raceMsg = 6;
+      this.lastRace = `${gold ? '🌟' : '⭐'} ${time.toFixed(1)} s<small>${t('best')} ${best.toFixed(1)} s · 🌟 ${LAPS[id].par} s</small>`;
+      this.save();
+    }
+  }
+
+  /** The next gate while you ride, or the start when it is near. */
+  private lapMarks(): Marker[] {
+    const surf = this.surface!;
+    const lap = surf.lap;
+    if (!this.state.board) return [];
+    const q = lap.nextGate;
+    const d = surf.ground(q.p, this.player.pos);
+    if (lap.running) return [{ pos: surf.lift(q.p, 6.2), label: lap.passed + 1 >= lap.count ? '🏁' : `${lap.passed + 1}`, sub: `${Math.round(d)} m`, color: '#ffd23f', target: true }];
+    if (d < 6 || d > 60 || surf.trials.now) return [];
+    const best = this.state.laps[surf.def.id];
+    return [{ pos: surf.lift(q.p, 6.8), label: '🛹', sub: best === undefined ? '☆' : best <= lap.def.par ? '🌟' : '⭐', color: '#ffd23f' }];
+  }
+
+  /** The keys for the board: stepping on it, and what they do while you ride. */
+  private boardRows(rows: [string, string][], k: (kb: string, pad: string) => string): void {
+    if (!this.state.board) return;
+    const pad = this.input.device === 'gamepad';
+    const onOff: [string, string] = [k('Q', 'B'), t(this.board.on ? 'cBoardOff' : 'cBoard')];
+    if (!this.board.on) {
+      rows.splice(pad ? 3 : 4, 0, onOff);
+      return;
+    }
+    rows.length = 0;
+    rows.push(
+      [pad ? k('', 'LS ↕') : k('W', '') + k('S', ''), t('cPush')],
+      [pad ? k('', 'LS ↔') : k('A', '') + k('D', ''), t('cCarve')],
+      [k('Shift', 'LB'), t('cHeavy')],
+      [k('Space', 'A'), t('cJump')],
+      onOff,
+      [k('J', 'Y'), t('cLog')],
+      [k('Esc', 'Start'), t('cPause')],
+    );
+  }
+
+  private rush = 0;
+
   private footCamera(dt: number): void {
     const p = this.player;
     const surf = this.surface!;
@@ -2122,7 +2439,10 @@ export class Game {
       this.peekHold = 1.2;
     } else this.peekHold -= dt;
     this.peek += ((this.peekHold > 0 ? 1 : 0) - this.peek) * dampFactor(2.2, dt);
-    const dist = 7.5 + 1.2 * this.peek;
+    // on the board the camera falls back and the view widens with speed
+    const rush = this.board.on ? clamp((this.board.speed - 6) / (TOP - 6), 0, 1) : 0;
+    this.rush += (rush - this.rush) * dampFactor(3, dt);
+    const dist = 7.5 + 1.2 * this.peek + 2.2 * this.rush;
     const pitch = Math.min(1.15, this.footPitch + 0.32 * this.peek);
     const target = _v.copy(p.pos).addScaledVector(this.frameUp, 1.9);
     if (this.peek > 0.01) target.lerp(this.peekAt, 0.35 * this.peek);
@@ -2156,8 +2476,9 @@ export class Game {
     // still in the way (very close): let the creature show through the astronaut
     this.beanAlpha += ((small && this.beanBlocks(small) ? 0.35 : 1) - this.beanAlpha) * dampFactor(8, dt);
     this.fadeBean(this.beanAlpha);
-    if (Math.abs(this.camera.fov - 65) > 0.05) {
-      this.camera.fov += (65 - this.camera.fov) * dampFactor(5, dt);
+    const fov = 65 + 17 * this.rush;
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * dampFactor(5, dt);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -2246,6 +2567,7 @@ export class Game {
     // along the ground, and not far above or below
     const near = (o: THREE.Vector3, r: number): boolean => surf.ground(o, p.pos) < r && Math.abs(surf.alt(o) - pa) < 3;
     const pressed = this.hit('use');
+    const onStand = !s.board && surf.boardStand && near(surf.boardStand.pos, 3) ? surf.boardStand : null;
     const npc = surf.npcs.find((n) => near(n.pos, 3.4));
     const geyser = questActive(s, 'b2') ? surf.geysers.findIndex((g, gi) => !s.sensors.includes(gi) && surf.globe.arc(g.d, pd) < 2.2) : -1;
     const gear = surf.gears.find((g) => !g.taken && near(g.group.position, 2.8));
@@ -2261,6 +2583,9 @@ export class Game {
     } else if (npc) {
       prompt = `${use}${t('pTalk')}`;
       if (pressed) return this.talk(npc.id);
+    } else if (onStand) {
+      prompt = `${use}${t('pBoard')} 🛹`;
+      if (pressed) this.takeBoard();
     } else if (surf.bench && near(surf.bench, 3.2)) {
       prompt = `${use}${t('pBench')} 🔧`;
       if (pressed) return this.openCraft();
@@ -2297,7 +2622,7 @@ export class Game {
       if (pressed) {
         this.hud.prompt(null);
         this.hud.scanRing(this.camera, null);
-        return this.board();
+        return this.boardShip();
       }
     } else if (thing && useThing) {
       const [ask, icon] = thing.kind === 'knock' && surf.song?.awake ? ['pGiant', '👋'] : USE_PROMPT[thing.kind];
@@ -2426,6 +2751,8 @@ export class Game {
       surf.holdStill = null;
     }
     this.hud.prompt(prompt);
+    this.canScan = !!target && !s.finds.includes(target.species) && prompt?.includes(t('pScan')) === true;
+    this.canUse = !!prompt && !this.canScan;
   }
 
   /** Walking up to a place finds it: its name, a sound, and its light column goes out. */
@@ -3008,7 +3335,7 @@ export class Game {
     this.hud.tracker(s);
     this.hud.inventory(s);
     if (this.race.running) this.hud.race(`⏱ ${this.race.time.toFixed(1)} s<small>${t('raceRing', { n: this.race.next, m: this.race.count })} · 🥇 ${RACE_MEDALS[0]} s</small>`);
-    else this.hud.race(this.surface?.trials.now?.text() ?? (this.raceMsg > 0 ? this.lastRace : null));
+    else this.hud.race(this.surface?.lap.text(s.laps[this.surface.def.id]) ?? this.surface?.trials.now?.text() ?? (this.raceMsg > 0 ? this.lastRace : null));
     if (this.mode === 'space' || this.mode === 'air') {
       const ship = this.ship;
       const target = planetById(s.target);
@@ -3102,7 +3429,8 @@ export class Game {
       }
       const lamp = surf.party?.pos.distanceTo(pp) ?? 0;
       if (lamp > 6 && (!s.ended || lamp < 60)) markers.push({ pos: lift(surf.party!.pos, 6), label: '🏮', color: '#ffb347', target: !s.ended });
-      markers.push(...this.trialMarks());
+      markers.push(...this.trialMarks(), ...this.lapMarks());
+      if (!s.board && surf.boardStand && surf.boardStand.pos.distanceTo(pp) > 5) markers.push({ pos: lift(surf.boardStand.pos, 2.6), label: '🛹', color: '#ff5d73' });
       if (surf.bench && surf.bench.distanceTo(pp) > 5 && surf.bench.distanceTo(pp) < 40) markers.push({ pos: lift(surf.bench, 2.6), label: '🔧', color: '#ffc93c' });
       for (const g of surf.gears) if (!g.taken) markers.push({ pos: lift(g.group.position, 2.2), label: '⚙️', sub: `${Math.round(g.group.position.distanceTo(pp))} m`, color: '#ffd23f', target: true });
       const pd = surf.up(pp);
@@ -3156,6 +3484,7 @@ export class Game {
               [k('J', ''), t('cLog')],
               [k('Esc', ''), t('cPause')],
             ];
+      this.boardRows(rows, k);
       this.hud.controls(rows);
     }
     if (this.surface) this.overHorizon(markers);
@@ -3669,7 +3998,7 @@ export class Game {
       /** Puts the ship in the air at a world point `h` over the ground, facing another, at a speed. */
       flyFrom: (q: number[], h: number, to: number[], speed: number, keepDents = false) => {
         const surf = this.surface!;
-        if (this.mode === 'foot') this.board();
+        if (this.mode === 'foot') this.boardShip();
         this.takeoff = 0;
         this.autoLand = null;
         this.lander = null;
@@ -3696,6 +4025,61 @@ export class Game {
       feast: () => ({ t: this.feast?.t ?? null, guests: this.surface?.party?.guestCount ?? 0, lantern: this.surface?.party?.pos.toArray() ?? null, ended: this.state.ended, watching: this.watching }),
       song: () => ({ ...(this.surface?.song?.view() ?? {}), state: { ...this.state.song }, moon: !!this.surface?.scene.getObjectByName('moon') }),
       lamps: () => this.surface?.lamps.map((l) => ({ pos: l.pos.toArray(), t: l.t, dist: this.surface!.ground(l.pos, this.player.pos) })) ?? [],
+      /** The glide board, the ride round this planet, and its gates (world points). */
+      board: () => {
+        const b = this.board;
+        const l = this.surface?.lap;
+        const v = this.wv(this.player.vx, this.player.vy, this.player.vz, _v2);
+        return {
+          has: this.state.board,
+          on: b.on,
+          v: b.speed,
+          vy: this.player.vy,
+          vel: v.toArray(),
+          air: b.air,
+          spin: b.spin,
+          heavy: b.heavy,
+          far: b.far,
+          stand: this.surface?.boardStand?.pos.toArray() ?? null,
+          lap: l ? { running: l.running, time: l.time, total: l.total, passed: l.passed, missed: l.missed, count: l.count, par: l.def.par, next: l.nextGate.p.toArray(), ghost: this.surface!.scene.getObjectByName('ghost')?.visible ?? false, waves: l.waveAt.map((d) => d.clone().multiplyScalar(this.surface!.globe.r + this.surface!.globe.heightAt(d)).add(this.surface!.globe.c).toArray()), gates: l.gates.map((q) => ({ p: q.p.toArray(), t: q.t.toArray(), shown: q.g.visible })) } : null,
+          laps: { ...this.state.laps },
+          landings: [...this.landings],
+        };
+      },
+      /** What a rider sees in the way ahead: which way round it (-1 left, 1 right, 0 clear), and how far off it is. */
+      boardSees: () => {
+        const surf = this.surface!;
+        const g = surf.globe;
+        const yaw = this.board.yaw;
+        const pa = surf.alt(this.player.pos);
+        const fwd = this.wv(Math.sin(yaw), 0, Math.cos(yaw), new THREE.Vector3());
+        const right = this.wv(-Math.cos(yaw), 0, Math.sin(yaw), new THREE.Vector3());
+        const up = g.up(this.player.pos, new THREE.Vector3());
+        let near = 6 + this.board.speed * 0.9;
+        let out = 0;
+        for (const c of surf.colliders) {
+          if (c.top < pa + 0.5 || c.bottom > pa + 2) continue;
+          const rel = _v.copy(c.d).sub(up).multiplyScalar(g.r);
+          const along = rel.dot(fwd);
+          const side = rel.dot(right);
+          if (along < 0 || along - c.r > near || Math.abs(side) > c.r + 1.6) continue;
+          near = along - c.r;
+          out = side > 0 ? -1 : 1;
+        }
+        return { way: out, d: near };
+      },
+      /** Which way to steer to face a world point: -1..1 (and how far off, in radians, positive to the left). */
+      bearing: (q: number[]) => {
+        const d = this.yawTo(_v2.fromArray(q)) - (this.board.on ? this.board.yaw : this.footYaw);
+        return Math.atan2(Math.sin(d), Math.cos(d));
+      },
+      /** Ground height (or water) a world point's `d` metres on from the astronaut along the way they move. */
+      groundAhead: (d: number) => {
+        const surf = this.surface!;
+        const yaw = this.board.on ? this.board.yaw : this.footYaw;
+        const q = _v.copy(this.player.pos).add(this.wv(Math.sin(yaw) * d, 0, Math.cos(yaw) * d, _w));
+        return Math.max(surf.heightUnder(q), surf.waterAt(q) ?? -Infinity);
+      },
       me: () => ({ pos: this.player.pos.toArray(), alt: this.surface ? this.surface.alt(this.player.pos) : 0, onGround: this.player.onGround, fuel: this.player.jetFuel, noise: this.noise, stun: this.stun, knocks: this.knocks, scan: this.scanProgress, v: Math.hypot(this.player.vx, this.player.vz) }),
       /** World point `d` metres from a along the ground towards b (or away from it, d < 0). */
       along: (a: number[], b: number[], d: number) => {
@@ -3711,6 +4095,8 @@ export class Game {
       /** Everything solid here (map x, z, radius, top) and the ground's height at map points (tests). */
       solids: () => this.surface?.colliders.map((c) => ({ p: this.mapPos(_v.copy(c.d).multiplyScalar(this.surface!.globe.r).add(this.surface!.globe.c)), r: c.r, top: c.top, bottom: c.bottom })) ?? [],
       groundAt: (x: number, z: number) => this.surface?.globe.heightAt(this.surface.globe.dirOf(this.surface.globe.pad, x, z)),
+      /** World point on the ground at map point (x, z). */
+      world: (x: number, z: number) => this.padPoint(x, z).toArray(),
       /** World point of geyser i. */
       vent: (i: number) => this.surface?.geysers[i]?.pos.toArray() ?? null,
       /** Puts the astronaut on the ground at a world point. */

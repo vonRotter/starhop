@@ -109,6 +109,15 @@ export const sfx = {
     [392, 523, 659, 784].forEach((f, i) => tone(f, 0.18, 'triangle', 0.22, 0, i * 0.07));
     noise(0.25, 0.12, 3000, 800);
   },
+  /** The glide board: on, off, down again, a full turn landed, and an edge that catches. */
+  boardOn: () => tone(240, 0.3, 'triangle', 0.2, 320),
+  boardOff: () => tone(520, 0.25, 'triangle', 0.16, -300),
+  touch: () => noise(0.25, 0.16, 900, 250),
+  spin: () => {
+    tone(784, 0.12, 'triangle', 0.22);
+    tone(1175, 0.22, 'triangle', 0.2, 0, 0.08);
+  },
+  skid: () => noise(0.45, 0.24, 2200, 600),
   wind: () => noise(2.5, 0.18, 400, 900),
   /** Knuckles on thick ice: two dull knocks. */
   knock: () => {
@@ -280,6 +289,37 @@ export function setHum(level: number, boost: boolean): void {
   e.rumbleFilter.frequency.setTargetAtTime(300 + level * 500 + (boost ? 900 : 0), t, 0.2);
   e.whineGain.gain.setTargetAtTime(boost && level > 0 ? 0.025 : 0, t, 0.25);
   e.whine.frequency.setTargetAtTime(boost ? 520 : 300, t, 0.6);
+}
+
+let glide: { wind: GainNode; tone: BiquadFilterNode; hum: GainNode; osc: OscillatorNode } | null = null;
+
+/** The glide board: wind that rises with speed (0..1) and a soft hum, deeper while you are heavy. */
+export function setGlide(level: number, heavy: boolean, air: boolean): void {
+  if (!ctx || !master || (!glide && level <= 0)) return;
+  if (!glide) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(ctx);
+    src.loop = true;
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'bandpass';
+    tone.Q.value = 0.8;
+    const wind = ctx.createGain();
+    wind.gain.value = 0;
+    src.connect(tone).connect(wind).connect(master);
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    const hum = ctx.createGain();
+    hum.gain.value = 0;
+    osc.connect(hum).connect(master);
+    src.start();
+    osc.start();
+    glide = { wind, tone, hum, osc };
+  }
+  const t = ctx.currentTime;
+  glide.wind.gain.setTargetAtTime(level * level * 0.3, t, 0.12);
+  glide.tone.frequency.setTargetAtTime(350 + level * 1500 + (air ? 350 : 0), t, 0.12);
+  glide.hum.gain.setTargetAtTime(level > 0 ? (air ? 0.012 : 0.04) : 0, t, 0.1);
+  glide.osc.frequency.setTargetAtTime((heavy ? 70 : 105) + level * 80, t, 0.1);
 }
 
 // ------------------------------------------------------------------ music

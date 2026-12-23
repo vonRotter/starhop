@@ -8,6 +8,8 @@ import { Motes, type MoteKind } from '../core/look';
 import { Particles } from './fx';
 import { Globe, type MapFrame } from './globe';
 import { GROUND_TIME, grassTufts, groundMaterial } from './ground';
+import { facing, makeBoard } from './board';
+import { LAPS, Lap } from './lap';
 import { Bean, makeCrate, makeCreature, makeDome, makeGear, makeMast, makeProbe, makeResource, makeSensor, makeShipModel, makeTent, makeWorkbench, type CreatureModel } from './models';
 import type { NpcId } from './state';
 import { SPECIES, speciesById, type PlanetDef, type ResourceId, type SpeciesId } from './planets';
@@ -399,14 +401,16 @@ export class Surface {
     }
     this.wakeMinds();
     if (def.id !== 'frost') this.buildClouds(rng);
+    // the trials, then the ride round the planet (its waves change the ground, so before the grass)
+    this.trials = new Trials(this);
+    this.lap = new Lap(LAPS[def.id], this);
+    if (def.id === 'pebble') this.buildBoardStand();
     if (opts.detail !== false) {
       const kind: Record<string, MoteKind> = { pebble: 'sparkle', bloom: 'pollen', frost: 'snow', dune: 'dust' };
       this.motes = new Motes(kind[def.id], def.id === 'frost' ? 700 : 320);
       s.add(this.motes.points);
       if (def.id === 'bloom') this.buildGrass(new SeededRandom(def.seed * 5 + 9));
     }
-    // last of all, so that nothing else moves for them
-    this.trials = new Trials(this);
     this.song = opts.song ? new SongPlace(this, opts.song) : null;
     if (opts.song?.done) this.addMoon();
   }
@@ -422,6 +426,10 @@ export class Surface {
 
   /** The star trials on this planet (trials.ts). */
   readonly trials: Trials;
+  /** The ride round this planet on the glide board (lap.ts). */
+  readonly lap: Lap;
+  /** The glide board on its stand by the outpost, until it is picked up. */
+  boardStand: { pos: THREE.Vector3; board: THREE.Group } | null = null;
   /** This planet's part of the giant's song (mystery.ts). */
   readonly song: SongPlace | null;
   /** The feast lantern by the pad on Pebble, once every quest is done (ending.ts). */
@@ -542,6 +550,71 @@ export class Surface {
     const d = this.dirOf(x, z, _d2);
     if (this.colliders.some((c) => this.globe.arc(c.d, d) < c.r + clear)) return true;
     return this.keepOut.some((k) => this.globe.arc(k.d, d) < k.r + clear);
+  }
+
+  /** Open ground at direction d: nothing solid within `clear`, no place, and not over the cave. */
+  isOpen(d: THREE.Vector3, clear: number): boolean {
+    if (this.colliders.some((c) => this.globe.arc(c.d, d) < c.r + clear)) return false;
+    if (this.keepOut.some((k) => this.globe.arc(k.d, d) < k.r * 0.7 + clear)) return false;
+    return !this.cave || this.globe.arc(this.cave.frame.d, d) > 42;
+  }
+
+  /** Something that is not solid stands or lies near direction d: a plant, a thing to collect, water, or ice. */
+  occupied(d: THREE.Vector3, clear: number): boolean {
+    const near = (o: THREE.Vector3): boolean => this.globe.arc(this.globe.up(o, _w), d) < clear;
+    return (
+      this.resources.some((r) => near(r.group.position)) ||
+      this.creatures.some((c) => c.kind === 'plant' && near(c.obj.position)) ||
+      this.waters.some((w) => this.globe.arc(w.d, d) < w.r + clear) ||
+      this.icePatches.some((w) => this.globe.arc(w.d, d) < w.r + clear) ||
+      this.geysers.some((w) => this.globe.arc(w.d, d) < 5 + clear) ||
+      this.lamps.some((l) => near(l.pos)) ||
+      this.gears.some((x) => near(x.group.position)) ||
+      (!!this.probe && near(this.probe.group.position))
+    );
+  }
+
+  /** Raises the ground, with the raised part a little lighter so that you see its shape. */
+  raise(f: (d: THREE.Vector3) => number): void {
+    const geo = this.terrain!.geometry;
+    const col = geo.getAttribute('color') as THREE.BufferAttribute;
+    const c = new THREE.Color();
+    const top = new THREE.Color(this.def.ground[2]).lerp(new THREE.Color(0xffffff), 0.25);
+    this.globe.raise(f, geo, (i, h) => {
+      c.fromBufferAttribute(col, i).lerp(top, clamp(h / 2.4, 0, 1) * 0.55);
+      col.setXYZ(i, c.r, c.g, c.b);
+    });
+    col.needsUpdate = true;
+  }
+
+  /** Pebble: the glide board lies on two trestles beside the workbench, tipped towards the pad. */
+  private buildBoardStand(): void {
+    const x = 1.5;
+    const z = 14;
+    const stand = new THREE.Group();
+    const wood = toon(0x5a5488, { rough: 0.7 });
+    const leg = sharedGeo('standLeg', () => new THREE.CylinderGeometry(0.05, 0.07, 1, 7).translate(0, 0.5, 0));
+    for (const s of [-1, 1]) {
+      // a low post in front, a higher one behind, and a rail from one to the other
+      stand.add(mesh(leg, wood, s * 0.6, -0.1, 0.32), mesh(leg, wood, s * 0.6, -0.1, -0.32));
+      stand.children[stand.children.length - 2].scale.y = 0.75;
+      stand.children[stand.children.length - 1].scale.y = 1.2;
+      const rail = mesh(sharedGeo('standRail', () => new THREE.CylinderGeometry(0.05, 0.05, 0.95, 7).rotateX(Math.PI / 2)), wood, s * 0.6, 0.88, 0);
+      rail.rotation.x = 0.62;
+      stand.add(rail);
+    }
+    for (const c of stand.children) c.castShadow = true;
+    stand.rotation.y = Math.atan2(-x, -z);
+    this.add(stand, x, z);
+    const board = makeBoard();
+    board.scale.setScalar(1.4);
+    const up = this.up(stand.position);
+    facing(up, this.globe.towards(up, new THREE.Vector3(0, 1, 0)), board.quaternion);
+    board.position.copy(this.lift(stand.position, 1.03));
+    board.rotateX(0.62);
+    board.rotateY(Math.PI / 2);
+    this.scene.add(board);
+    this.boardStand = { pos: stand.position.clone(), board };
   }
 
   /** What the place builders (places.ts) get: they work in each place's own map frame. */

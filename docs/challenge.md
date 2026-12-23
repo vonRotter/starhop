@@ -101,6 +101,26 @@ player turns it on.
 Failing costs the climb, or a few seconds. Three hard bumps force the ship down, and it is mended when
 it lands.
 
+### The glide board
+
+Crossing a planet used to ask for nothing but holding a key. The board makes it a skill. Pushing
+alone takes you to 12 m/s and no further; everything above that comes from the hills, by being heavy
+down a slope and light up the next. Holding the weight all the time gives about what pushing alone
+gives. It can be ignored: every place can still be walked to.
+
+Rides round each planet by simulated riders (seconds with missed gates added; fastest and slowest
+in two runs of `tests/board.mjs`):
+
+| Planet | Gold | Practised, using the hills | Practised, only pushing | Newcomer |
+| --- | --- | --- | --- | --- |
+| Pebble | 31 | 28.5 to 37.4 | 33.6 to 38.6 | 82 to 106 |
+| Bloom | 34 | 31.8 to 34.8 | 44.6 to 48.5 | 101 to 135 |
+| Frost | 32 | 28.7 to 32.3 | 39.9 to 40.4 | 114 to 144 |
+| Dune | 39 | 34.2 to 48.4 | 47.1 to 50.0 | 112 to 151 |
+
+What going wrong costs: past a gate, 3 s; landing sideways, half the speed; into a rock, the ride
+goes on if you are back on the board within 8 s.
+
 ### The mystery: the giant's song
 
 Four bells and three dark jewels stand before the sleeping giant on Frost. Each planet has a piece of

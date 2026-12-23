@@ -20,6 +20,8 @@ export interface FootInput {
   lookY: number;
   jumpHeld: boolean;
   run: boolean;
+  /** On the glide board: heavy (Shift, LB or the left stick pressed in; not a stick pushed all the way). */
+  tuck: boolean;
   useHeld: boolean;
   scanHeld: boolean;
 }
@@ -31,6 +33,7 @@ export type Action =
   | 'back'
   | 'log'
   | 'target'
+  | 'board'
   | 'autopilot'
   | 'land'
   | 'hyper'
@@ -115,6 +118,7 @@ const EDGE_KEYS: Record<string, Action[]> = {
   KeyE: ['use'],
   Space: ['jump'],
   KeyJ: ['log'],
+  KeyQ: ['board'],
   KeyV: ['voice'],
   ArrowUp: ['menuUp'],
   ArrowDown: ['menuDown'],
@@ -261,14 +265,15 @@ export class Input {
     if (edge(PAD.B)) {
       this.actions.add('back');
       this.actions.add('autopilot');
+      this.actions.add('board');
     }
     if (edge(PAD.X)) {
       this.actions.add('land');
       this.actions.add('use');
     }
-    // Y / LB: next target in flight (the quest log on foot); View / Back: the quest log
+    // Y / LB: next target in flight; Y on foot and View / Back: the quest log (LB runs on foot)
     if (edge(PAD.Y) || edge(PAD.LB)) this.actions.add('target');
-    if (edge(PAD.BACK)) this.actions.add('log');
+    if (edge(PAD.BACK) || edge(PAD.Y)) this.actions.add('log');
     if (edge(PAD.RB)) this.actions.add('hyper');
     if (edge(PAD.UP)) this.actions.add('menuUp');
     if (edge(PAD.DOWN)) this.actions.add('menuDown');
@@ -357,6 +362,7 @@ export class Input {
       lookY: (k('lookDown') - k('lookUp')) * 1.4 * dt + this.mouseDelta.y * 0.0035 * this.mouseSens * (this.invertY ? -1 : 1),
       jumpHeld: this.down(FOOT_KEYS, 'jump'),
       run: this.down(FOOT_KEYS, 'run'),
+      tuck: this.down(FOOT_KEYS, 'run'),
       useHeld: this.down(FOOT_KEYS, 'use'),
       scanHeld: this.down(FOOT_KEYS, 'scan'),
     };
@@ -370,6 +376,7 @@ export class Input {
       out.jumpHeld ||= !!b[PAD.A];
       out.useHeld ||= !!b[PAD.X];
       out.scanHeld ||= this.padTriggers.lt > 0.4 || this.padTriggers.rt > 0.4;
+      out.tuck ||= !!b[PAD.L3] || !!b[PAD.LB];
       out.run ||= !!b[PAD.L3] || !!b[PAD.LB] || Math.hypot(lx, ly) > 0.95;
     }
     const len = Math.hypot(out.moveX, out.moveY);

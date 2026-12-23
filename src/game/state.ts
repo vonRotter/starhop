@@ -61,6 +61,11 @@ export interface GameState {
   trials: Record<string, number>;
   /** The mystery of the giant's song (mystery.ts). */
   song: SongState;
+  /** The glide board (board.ts) has been picked up on Pebble. */
+  board: boolean;
+  /** Best rides round each planet (lap.ts): seconds, and the line taken. */
+  laps: Record<string, number>;
+  rides: Record<string, number[]>;
   /** The feast lantern has been lit: the game has been finished (ending.ts). */
   ended: boolean;
 }
@@ -97,6 +102,9 @@ export function newState(): GameState {
     credit: {},
     trials: {},
     song: newSong(),
+    board: false,
+    laps: {},
+    rides: {},
     ended: false,
   };
 }
@@ -127,6 +135,8 @@ export function migrate(raw: Record<string, unknown>): GameState | null {
     npc: { pip: { ...base.npc.pip, ...(s.npc?.pip ?? {}) }, bolt: { ...base.npc.bolt, ...(s.npc?.bolt ?? {}) } },
     credit: { ...(s.credit ?? {}) },
     trials: { ...(s.trials ?? {}) },
+    laps: { ...(s.laps ?? {}) },
+    rides: { ...(s.rides ?? {}) },
     song: { ...base.song, ...(s.song ?? {}) },
   } as GameState;
   // Finished before there was an ending: stays finished, with the lantern already lit.

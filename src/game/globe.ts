@@ -150,6 +150,26 @@ export class Globe {
     }
   }
 
+  /** Raises the finished ground by f (metres at a direction), in the height grid and in its drawn mesh alike. */
+  raise(f: (d: THREE.Vector3) => number, geo: THREE.BufferGeometry, paint?: (i: number, h: number) => void): void {
+    const N = this.n;
+    const d = new THREE.Vector3();
+    for (let k = 0; k < 6; k++) for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) this.h[k][j * (N + 1) + i] += f(this.gridDir(k, i, j, d));
+    const p = geo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const up = d.fromBufferAttribute(p, i).sub(this.c);
+      const len = up.length();
+      const h = f(up.divideScalar(len));
+      if (h <= 0) continue;
+      up.multiplyScalar(len + h).add(this.c);
+      p.setXYZ(i, up.x, up.y, up.z);
+      paint?.(i, h);
+    }
+    p.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+  }
+
   private gridDir(f: number, i: number, j: number, out: THREE.Vector3): THREE.Vector3 {
     const [n, a, b] = FACES[f];
     const u = Math.tan((-1 + (2 * i) / this.n) * Q4);
