@@ -150,6 +150,20 @@ export const sfx = {
     noise(1.8, 0.3, 260, 90);
     tone(62, 1.6, 'sawtooth', 0.07, 24);
   },
+  /** The sky whale sings: long, sliding, deep, and softer from far off. */
+  whale: (near = 1) => {
+    const v = 0.05 + 0.13 * near;
+    tone(98, 2.6, 'sine', v, 62);
+    tone(196, 2.4, 'sine', v * 0.45, 122, 0.15);
+    tone(147, 2.2, 'sine', v * 0.8, -58, 2.1);
+    tone(294, 1.8, 'sine', v * 0.3, -110, 2.3);
+  },
+  /** It has smelt stardust and is going down: two short, rising calls. */
+  whaleDip: (near = 1) => {
+    tone(165, 0.7, 'sine', 0.06 + 0.14 * near, 110);
+    tone(196, 0.9, 'sine', 0.06 + 0.14 * near, 160, 0.6);
+  },
+  whaleBreath: (near = 1) => noise(1.1, 0.06 + 0.26 * near, 500, 1500),
   /** The sun disc spinning up: a bright rising run. */
   sunDisc: () => {
     [523, 659, 784, 988, 1175].forEach((f, i) => tone(f, 0.5, 'sine', 0.16, 0, i * 0.12));

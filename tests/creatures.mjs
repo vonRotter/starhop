@@ -100,6 +100,14 @@ for (const kind of ['practised', 'newcomer']) {
 }
 await forget();
 await mothStart();
+// (the player before this one led it down: begin when the lamps are out and it is back at the treetops)
+const rested = await page.evaluate(() => {
+  const sh = window.__sh;
+  const up = () => sh.lamps().every((l) => l.t <= 0) && sh.minds().filter((m) => m.species === 'moonmoth').every((m) => m.n === 0 && m.alt > 9.5);
+  sh.sim(60, up);
+  return up();
+});
+check(rested, 'when the lamps go out it flies up to the treetops again');
 r = await moth('practised', 'chase');
 check(r.t === null && r.low > 6, 'walking about under it does nothing', `never lower than ${r.low.toFixed(1)} m`);
 await sh('set', 'jetpack', true);

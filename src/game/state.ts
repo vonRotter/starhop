@@ -66,6 +66,8 @@ export interface GameState {
   /** Best rides round each planet (lap.ts): seconds, and the line taken. */
   laps: Record<string, number>;
   rides: Record<string, number[]>;
+  /** The sky whale (whale.ts): 'rode', 'round', and 'dust', each once done. */
+  whale: string[];
   /** The feast lantern has been lit: the game has been finished (ending.ts). */
   ended: boolean;
 }
@@ -105,6 +107,7 @@ export function newState(): GameState {
     board: false,
     laps: {},
     rides: {},
+    whale: [],
     ended: false,
   };
 }

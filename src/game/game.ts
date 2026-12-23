@@ -12,6 +12,7 @@ import { itemName, renderCraft, renderLog, type LogTab } from '../ui/menus';
 import { portraits, thumbnails } from '../ui/thumbs';
 import { Board, TOP, TRAIL, type RideWorld } from './board';
 import { LAPS, type LapEvent } from './lap';
+import { backY } from './whale';
 import { Bean, CHAR_HEIGHT } from './models';
 import { HOSTILE, PLANETS, SPECIES, STORM_RADIUS, SUN_RADIUS, planetById, type PlanetDef, type PlanetId, type ResourceId } from './planets';
 import { PLACES, hushStone, placesOn, type PlaceRt } from './places';
@@ -835,6 +836,7 @@ export class Game {
       if (dist < 30 && this.mode === 'foot') sfx[name]();
     };
     this.stun = this.safe = this.noise = 0;
+    this.aboard = false;
     this.dents = this.dentCool = 0;
     this.limping = false;
     this.lander = null;
@@ -1033,6 +1035,7 @@ export class Game {
         sfx.bounce();
       }
       if (!this.overlay && !this.fade) {
+        this.stepWhale(dt);
         this.stepTrials(dt);
         this.stepLap(dt);
         const e = this.surface.song?.update(dt, this.time, { foot: this.mode === 'foot', pos: this.player.pos, noise: this.noise });
@@ -1968,7 +1971,8 @@ export class Game {
     const lvl = surf.waterAt(p.pos);
     const bottom = surf.groundAtP(p.pos, pa);
     const float = lvl !== null ? lvl - SWIM_DEPTH : -Infinity;
-    const ground = Math.max(bottom, float);
+    const back = surf.whale?.backAt(p.pos, p.onGround ? 0.65 : 1) ?? null; // (a jump that all but makes it scrambles up)
+    const ground = Math.max(bottom, float, back ?? -Infinity);
     const wasAir = !p.onGround;
     const wasSwimming = this.swimming;
     if (pa <= ground) {
@@ -1979,6 +1983,7 @@ export class Game {
       p.jetFuel = Math.min(1, p.jetFuel + dt * 0.8);
     } else if (pa > ground + 0.15) p.onGround = false;
     else if (p.onGround) g.setAlt(p.pos, ground); // stick to slopes walking down
+    if (p.onGround) this.aboard = back !== null && ground === back;
     this.carryFrame(p.pos);
     this.inCave = surf.inCave(p.pos);
     this.swimming = float > bottom && p.onGround;
@@ -2047,6 +2052,7 @@ export class Game {
   knock(from: THREE.Vector3, force: number, spill = true): void {
     if (this.safe > 0 || this.fade) return;
     this.stepOff(false);
+    this.aboard = false;
     const surf = this.surface!;
     const p = this.player;
     const s = this.state;
@@ -2160,6 +2166,7 @@ export class Game {
   private noBoard(): string | null {
     const surf = this.surface!;
     if (this.inCave) return 'boardCave';
+    if (this.aboard) return 'boardWhale';
     const tr = surf.trials.now;
     if (tr && tr.def.id !== 'arches' && tr.def.id !== 'perch') return 'boardTrial';
     return null;
@@ -2207,6 +2214,13 @@ export class Game {
     const surf = this.surface!;
     const p = this.player;
     const b = this.board;
+    // down onto the whale's back: off the board, and standing on it
+    const back = p.vy <= 0 && !p.onGround ? surf.whale?.backAt(p.pos) : null;
+    if (back != null && surf.alt(p.pos) < back + 0.5) {
+      this.stepOff(true);
+      this.aboard = true;
+      return this.afterFoot(dt, f);
+    }
     if (this.noBoard()) {
       const why = this.noBoard()!;
       this.hud.toast(t(why), 2);
@@ -2337,6 +2351,94 @@ export class Game {
   }
   private readonly lapPrev = new THREE.Vector3();
 
+  /** Standing on the sky whale, or in the air over it after a jump from its back. */
+  private aboard = false;
+  /** Metres it has carried the astronaut without a break. */
+  private carried = 0;
+  private toldWhale = false;
+
+  /** The sky whale moves on, and takes whoever stands on it along. */
+  private stepWhale(dt: number): void {
+    const surf = this.surface!;
+    const whale = surf.whale;
+    if (!whale) return;
+    const p = this.player;
+    const s = this.state;
+    const foot = this.mode === 'foot';
+    if (!foot) this.aboard = false;
+    const busy = surf.lap.running || !!surf.trials.now || !!this.feast;
+    const evs = whale.update(dt, this.time, { foot, pos: foot ? p.pos : this.ship.pos, aboard: this.aboard, busy });
+    if (this.aboard) {
+      const a = surf.alt(p.pos);
+      p.pos.applyMatrix4(whale.moved);
+      // in the air only along with it: up and down is the jump's own
+      if (!p.onGround) surf.globe.setAlt(p.pos, a);
+      this.camera.position.applyMatrix4(whale.moved);
+      this.bean.group.position.copy(p.pos);
+      this.carryFrame(p.pos);
+      this.carried += whale.speed * dt;
+      if (!whale.over(p.pos)) {
+        // off the side: its speed goes with you
+        this.aboard = false;
+        const v = this.lv(_v.copy(p.pos).applyMatrix4(whale.moved).sub(p.pos).divideScalar(Math.max(dt, 1e-4)), _v2);
+        p.vx += v.x;
+        p.vz += v.z;
+      } else if (p.onGround && !s.whale.includes('rode')) {
+        s.whale.push('rode');
+        sfx.discover();
+        this.hud.toast(`🐋 ${t('whaleOn')}`, 6);
+        say(t('whaleOn'));
+        this.save();
+      } else if (this.carried > whale.round && !s.whale.includes('round')) {
+        s.whale.push('round');
+        s.inv.crystal += 2;
+        this.hud.inventory(s, 'crystal');
+        sfx.medal();
+        this.hud.toast(`🐋 ${t('whaleRound')} +2 💎`, 5);
+        say(t('whaleRound'));
+        this.save();
+      }
+    } else {
+      this.carried = 0;
+      if (foot) whale.nudge(p.pos, dt);
+      if (foot && !this.toldWhale && !busy && whale.state === 'here' && !s.whale.includes('rode') && s.npc.pip.acc && whale.group.position.distanceTo(p.pos) < 48) {
+        this.toldWhale = true;
+        this.hud.toast(`🐋 ${t('whaleSee')}`, 6);
+        say(t('whaleSee'));
+      }
+    }
+    for (const e of evs) {
+      if (e.kind === 'launch') {
+        p.vy = 17;
+        p.onGround = false;
+        this.bean.squash(1.4);
+        sfx.geyser();
+      } else if (e.kind === 'dust') {
+        sfx.chime(e.n - 1);
+        this.hud.toast(`✨ ${e.n}/5`, 1.5);
+        if (e.all) {
+          sfx.medal();
+          sfx.whale(1);
+          const first = !s.whale.includes('dust');
+          if (first) {
+            s.whale.push('dust');
+            s.inv.crystal += 2;
+            this.hud.inventory(s, 'crystal');
+          }
+          this.hud.toast(`✨ ${t('whaleAll')}${first ? ' +2 💎' : ''}`, 4);
+          say(t('whaleAll'));
+          this.save();
+        }
+      } else {
+        const near = clamp(1 - e.dist / 130, 0, 1);
+        if (near <= 0) continue;
+        if (e.kind === 'song') sfx.whale(near);
+        else if (e.kind === 'dip') sfx.whaleDip(near);
+        else if (e.dist < 40) sfx.whaleBreath(near);
+      }
+    }
+  }
+
   private lapEvent(e: LapEvent): void {
     const s = this.state;
     const surf = this.surface!;
@@ -2466,6 +2568,7 @@ export class Game {
       const g = surf.heightUnder(want) + 0.8;
       if (surf.alt(want) < g) surf.globe.setAlt(want, g);
     }
+    surf.whale?.keepCamera(want);
     // and out of the water
     const lvl = surf.waterAt(want);
     if (lvl !== null && surf.alt(want) < lvl + 0.6) surf.globe.setAlt(want, lvl + 0.6);
@@ -4024,6 +4127,31 @@ export class Game {
       /** The feast: seconds in, or null; and the guests round the lantern. */
       feast: () => ({ t: this.feast?.t ?? null, guests: this.surface?.party?.guestCount ?? 0, lantern: this.surface?.party?.pos.toArray() ?? null, ended: this.state.ended, watching: this.watching }),
       song: () => ({ ...(this.surface?.song?.view() ?? {}), state: { ...this.state.song }, moon: !!this.surface?.scene.getObjectByName('moon') }),
+      whale: () => (this.surface?.whale ? { ...this.surface.whale.view(), aboard: this.aboard, carried: this.carried, at: this.surface.whale.local(this.player.pos).toArray(), done: [...this.state.whale] } : null),
+      whaleCome: (before = 60) => {
+        const w = this.surface!.whale!;
+        w.come(w.dips[0] - before);
+      },
+      /** The ground s metres along the whale's way, `side` metres to the left of it. */
+      whaleWay: (s: number, side = 0) => {
+        const w = this.surface!.whale!;
+        const g = this.surface!.globe;
+        const d = w.dirAt(s);
+        const u = g.towards(d, w.dirAt(s + 1));
+        const e = g.step(d, new THREE.Vector3().crossVectors(d, u), side);
+        return e.clone().multiplyScalar(g.r + g.heightAt(e)).add(g.c).toArray();
+      },
+      /** On its back, or over it. */
+      whalePut: (x: number, up: number, z: number) => {
+        const w = this.surface!.whale!;
+        const p = this.player;
+        p.pos.set(x, backY(x, z) + up, z).applyMatrix4(w.mat);
+        p.vx = p.vz = p.vy = 0;
+        p.onGround = false;
+        this.aboard = true;
+        this.carryFrame(p.pos);
+      },
+      whaleSpot: (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(this.surface!.whale!.mat).toArray(),
       lamps: () => this.surface?.lamps.map((l) => ({ pos: l.pos.toArray(), t: l.t, dist: this.surface!.ground(l.pos, this.player.pos) })) ?? [],
       /** The glide board, the ride round this planet, and its gates (world points). */
       board: () => {
@@ -4080,7 +4208,7 @@ export class Game {
         const q = _v.copy(this.player.pos).add(this.wv(Math.sin(yaw) * d, 0, Math.cos(yaw) * d, _w));
         return Math.max(surf.heightUnder(q), surf.waterAt(q) ?? -Infinity);
       },
-      me: () => ({ pos: this.player.pos.toArray(), alt: this.surface ? this.surface.alt(this.player.pos) : 0, onGround: this.player.onGround, fuel: this.player.jetFuel, noise: this.noise, stun: this.stun, knocks: this.knocks, scan: this.scanProgress, v: Math.hypot(this.player.vx, this.player.vz) }),
+      me: () => ({ pos: this.player.pos.toArray(), alt: this.surface ? this.surface.alt(this.player.pos) : 0, onGround: this.player.onGround, vy: this.player.vy, fuel: this.player.jetFuel, noise: this.noise, stun: this.stun, knocks: this.knocks, scan: this.scanProgress, v: Math.hypot(this.player.vx, this.player.vz) }),
       /** World point `d` metres from a along the ground towards b (or away from it, d < 0). */
       along: (a: number[], b: number[], d: number) => {
         const g = this.surface!.globe;

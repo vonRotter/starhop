@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Whale } from './whale';
 import { SongPlace, makeMoon, type SongState } from './mystery';
 import { Party } from './ending';
 import { Trials } from './trials';
@@ -286,6 +287,8 @@ export class Surface {
   readonly sunDir = new THREE.Vector3(0.45, 0.8, 0.35).normalize();
   probe: { group: THREE.Group; light: THREE.Mesh; taken: boolean } | null = null;
   pip: Bean | null = null;
+  /** Pebble's sky whale (see whale.ts). */
+  whale: Whale | null = null;
   /** Lamp plants (Pebble's Glowwood). */
   readonly lamps: Lamp[] = [];
   /** What creatures notice about the astronaut (the game sets it each step). */
@@ -404,7 +407,10 @@ export class Surface {
     // the trials, then the ride round the planet (its waves change the ground, so before the grass)
     this.trials = new Trials(this);
     this.lap = new Lap(LAPS[def.id], this);
-    if (def.id === 'pebble') this.buildBoardStand();
+    if (def.id === 'pebble') {
+      this.buildBoardStand();
+      this.whale = new Whale(this);
+    }
     if (opts.detail !== false) {
       const kind: Record<string, MoteKind> = { pebble: 'sparkle', bloom: 'pollen', frost: 'snow', dune: 'dust' };
       this.motes = new Motes(kind[def.id], def.id === 'frost' ? 700 : 320);

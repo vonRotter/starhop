@@ -121,6 +121,17 @@ in two runs of `tests/board.mjs`):
 What going wrong costs: past a gate, 3 s; landing sideways, half the speed; into a rock, the ride
 goes on if you are back on the board within 8 s.
 
+### The sky whale
+
+It asks you to notice where it is going, be there first, and jump in time. Standing on its back asks nothing. The
+stardust over it asks for more: stand on the blowhole when it bubbles, meet a star that swings out past the whale's
+side, and steer back before you come down. Falling off costs the ride and nothing else, and it dips again further on.
+
+Simulated players (`tests/whale.mjs`): on its back in 12 of 12 visits, practised and newcomer alike, with one or two
+jumps. Of the five stars, in one ride with no fall: practised players 4 or 5 (all five in 3 rides of 8), newcomers 3 to
+5 (all five in 2 of 8), and 5 and 6 of the 8 rides ended with a fall. In a first version the stars hung still, and
+everybody had all five in 17 seconds; that is why they swing.
+
 ### The mystery: the giant's song
 
 Four bells and three dark jewels stand before the sleeping giant on Frost. Each planet has a piece of

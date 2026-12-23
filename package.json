@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/creatures.mjs && node tests/trials.mjs && node tests/board.mjs && node tests/mystery.mjs && node tests/ending.mjs && node tests/playthrough.mjs && node tests/places.mjs && node tests/quests.mjs && node tests/interact.mjs && node tests/island.mjs && node tests/round.mjs && node tests/autopilot.mjs"
+    "test": "node tests/creatures.mjs && node tests/trials.mjs && node tests/board.mjs && node tests/whale.mjs && node tests/mystery.mjs && node tests/ending.mjs && node tests/playthrough.mjs && node tests/places.mjs && node tests/quests.mjs && node tests/interact.mjs && node tests/island.mjs && node tests/round.mjs && node tests/autopilot.mjs"
   },
   "dependencies": {
     "three": "^0.186.1"

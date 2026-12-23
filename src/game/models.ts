@@ -601,7 +601,7 @@ const bakeCache = new Map<string, THREE.BufferGeometry>();
  * marked userData.keep (animated on their own) and meshes with children stay as they are. The
  * merged geometry is cached by key, so every copy of a species shares it.
  */
-function bake(root: THREE.Object3D, key: string): void {
+export function bake(root: THREE.Object3D, key: string): void {
   let gid = 0;
   const groups: THREE.Object3D[] = [];
   root.traverse((o) => {

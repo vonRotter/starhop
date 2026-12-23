@@ -53,6 +53,13 @@ began, with waves in the ground to gain speed on. The first gate starts it, from
 costs 3 s and the ride goes on. Gold times: Pebble 31 s, Bloom 34 s, Frost 32 s, Dune 39 s. Your best ride comes
 along as a ghost, and each planet's first ride gives two crystals and a colour in the board's trail.
 
+**The sky whale.** Now and then a whale comes down out of Pebble's sky and drifts twice round the little planet
+(`src/game/whale.ts`). You hear it before you see it. It dips low in three places, where stardust lies on the ground:
+be there first, jump when it is low, and it carries you round the world for as long as you stay on. Its breath blows
+you up to the stardust that swings over its back. It comes about 75 s after you land and then every few minutes, keeps
+high during rides and trials, and nothing depends on it. The log remembers a ride, a whole round, and all the stardust;
+the last two give two crystals each, once.
+
 **The giant's song.** A mystery across all four planets, told by places and never by a marker
 (`src/game/mystery.ts`). The log gets a notebook page once you have found something; it writes down
 only what you have seen, and gives a hint when you press for one. The answer differs from game to game.
@@ -199,6 +206,7 @@ of star fruit, ice and crystals count whatever you carry, wherever you got it).
 `tests/interact.mjs` uses all four (keyboard and pad for the telescope).
 `tests/board.mjs` rides the glide board: finding it, what the hills give, spins, crashes, where it does not go, and a
 ride round every planet by practised and newcomer riders (`PROBE=1 node tests/board.mjs frost` prints the numbers for one).
+`tests/whale.mjs` rides the sky whale: when it comes and goes, boarding, staying on, its breath, and keeping out of the way.
 The challenge tests play with simulated players that see things late and make slips (`tests/kit.mjs`; the
 numbers are assumptions): `tests/creatures.mjs` (each creature's habit), `tests/trials.mjs` (each trial;
 `node tests/trials.mjs perch` runs one), `tests/mystery.mjs` (the whole song, wrong tries, hints, saves at each

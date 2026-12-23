@@ -414,6 +414,16 @@ const S: Record<string, [string, string]> = {
   perchBeside: ['Beside the ring!', 'Utenfor ringen!'],
   perchMissed: ['Missed the tower. Try again!', 'Bom på tårnet. Prøv igjen!'],
   perchEmpty: ['The tank is empty. Try again!', 'Tanken er tom. Prøv igjen!'],
+  // the sky whale
+  whaleSee: ['A sky whale! It dips down where stardust lies. Jump on when it is low!', 'En himmelhval! Den dykker ned der det ligger stjernestøv. Hopp på når den er lav!'],
+  whaleOn: ['You are riding a sky whale! Its breath can blow you up to the stardust.', 'Du rir på en himmelhval! Pusten dens kan blåse deg opp til stjernestøvet.'],
+  whaleRound: ['All the way round the world on a whale!', 'Hele veien rundt kloden på en hval!'],
+  whaleAll: ['You caught all the stardust!', 'Du fanget alt stjernestøvet!'],
+  whaleTitle: ['The sky whale', 'Himmelhvalen'],
+  whaleRode: ['You have ridden on its back', 'Du har ridd på ryggen dens'],
+  whaleTook: ['It has carried you round the world', 'Den har båret deg rundt kloden'],
+  whaleGot: ['You caught all its stardust in one visit', 'Du fanget alt stjernestøvet på ett besøk'],
+  boardWhale: ['No gliding on a whale', 'Man glir ikke på en hval'],
   // the glide board
   pBoard: ['Take the glide board', 'Ta glidebrettet'],
   gotBoard: ['A glide board! Q: step on and off.', 'Et glidebrett! Q: gå på og av.'],
