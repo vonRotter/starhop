@@ -80,7 +80,7 @@ of the ice in front of you, and the northern lights blaze for a few minutes.
 back, sits down in the open, and sneezes them all over the meadow (`src/game/flock.ts`). They run from you, faster the
 louder you come, and they like company: go round to the far side of them and push them home together. Just running at the
 nearest one gets you about half. One that has run far is out of breath for a moment, so you can get round it, and one
-driven right out to the edge slips back past you. After 100 seconds the hill calls the rest home itself. With all ten home, flowers grow in its footsteps. You can ride on its back.
+driven right out to the edge slips back past you. After 80 seconds the hill calls the rest home itself. With all ten home, flowers grow in its footsteps. You can ride on its back.
 
 **The giant's song.** A mystery across all four planets, told by places and never by a marker
 (`src/game/mystery.ts`). The log gets a notebook page once you have found something; it writes down

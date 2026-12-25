@@ -16,7 +16,7 @@ import type { Surface } from './surface';
 
 /** How many little ones, and how long it waits for them (seconds). */
 export const COUNT = 10;
-const TIME = 100;
+const TIME = 80;
 /** Metres a second, on its way. */
 const WALK = 4.2;
 /** Half its size across, up, and along; and how high its middle is, standing and sitting. */

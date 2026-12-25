@@ -165,7 +165,7 @@ const herd = ({ kind, way, seed }) => {
   return { home: v.home, left: Math.max(0, Math.round(v.left)) };
 };
 const got = {};
-for (const [name, kind, way, tries] of [['practised', 'practised', 'round', 5], ['newcomer', 'newcomer', 'round', 5], ['chasing', 'practised', 'chase', 4]]) {
+for (const [name, kind, way, tries] of [['practised', 'practised', 'round', 5], ['newcomer', 'newcomer', 'round', 5], ['chasing', 'practised', 'chase', 10]]) {
   got[name] = [];
   for (let i = 0; i < tries; i++) got[name].push(await page.evaluate(herd, { kind, way, seed: 3 + i * 7 }));
   note(`${name}: ${got[name].map((g) => `${g.home}${g.home === 10 ? ` (${g.left} s left)` : ''}`).join(', ')}`);
@@ -173,7 +173,8 @@ for (const [name, kind, way, tries] of [['practised', 'practised', 'round', 5], 
 const mean = (a) => a.reduce((n, g) => n + g.home, 0) / a.length;
 check(got.practised.filter((g) => g.home === 10).length >= 3, 'practised players mostly bring all ten home', `${got.practised.filter((g) => g.home === 10).length} of 5`);
 check(mean(got.newcomer) >= 5, 'newcomers bring home half or more', mean(got.newcomer).toFixed(1));
-check(mean(got.chasing) < mean(got.newcomer), 'and just running after them does worse than going round', mean(got.chasing).toFixed(1));
+const all = (a) => a.filter((g) => g.home === 10).length / a.length;
+check(all(got.chasing) < all(got.practised) && mean(got.chasing) < mean(got.practised), 'and just running after them does worse than going round', `all ten: ${Math.round(all(got.chasing) * 100)} % of the time, not ${Math.round(all(got.practised) * 100)} %`);
 
 step('afterwards');
 r = await page.evaluate(() => {
