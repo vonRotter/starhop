@@ -224,6 +224,7 @@ await sh('visit', 'pebble');
 await sh('goNear', 'use:stargazer');
 await page.waitForTimeout(300);
 await page.keyboard.press('KeyE');
+await page.waitForFunction(() => !!window.__sh.info().scope, null, { timeout: 8000 }).catch(() => {});
 await page.waitForTimeout(400);
 await page.keyboard.press('KeyA');
 await page.waitForFunction(() => window.__sh.info().scope === 'stars', null, { timeout: 8000 }).catch(() => {});
