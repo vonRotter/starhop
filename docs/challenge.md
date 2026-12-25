@@ -139,8 +139,8 @@ passed by. To read ahead: the serpent weaves, and its lights show the next bend.
 moment: before a leap the wave rises, and only speed taken down its front carries you to where it comes back. The
 longer the ride, the faster it goes. Losing the wave costs nothing, and it comes round again within a minute.
 
-Simulated players (`tests/serpent.mjs`): over four runs the practised caught it in 27
-visits of 32 and rode it all the way round in 16; newcomers caught it in 5 of 8 every time and stayed on for about 90 m
+Simulated players (`tests/serpent.mjs`): over three runs the practised caught it in 18
+visits of 24 and rode it all the way round in 15; newcomers caught it in 5 of 8 every time and stayed on for about 90 m
 of 675. In a separate probe, practised players who never used the weight got all the way round in 0 of 8. The simulated
 players know the exact line of the way
 ahead, which a person has to read from the lights, so the practised numbers are likely too good.

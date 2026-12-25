@@ -80,32 +80,51 @@ r = await page.evaluate(() => {
   const a0 = s.me().alt;
   let hi = 0;
   let under = 0;
+  // a Scuttle may charge at anyone who stands about on Dune: that knock is not the wave's
+  let had = s.me().knocks;
+  let own = 0;
+  const by = [];
   s.sim(20, () => {
+    const n = s.me().knocks;
+    if (n > had) {
+      const d = Math.min(99, ...s.minds().filter((c) => c.species === 'scuttle').map((c) => c.dist));
+      by.push(+d.toFixed(1));
+      if (d > 6) own++;
+      had = n;
+    }
     hi = Math.max(hi, s.me().alt - a0);
     under = Math.min(under, s.me().alt - s.groundAhead(0));
     return s.serpent().at.z < -16;
   });
   s.sim(2);
   const on = s.serpent().riding;
-  return { hi, under, end: Math.abs(s.me().alt - a0), knocks: s.me().knocks, on };
+  return { hi, under, end: Math.abs(s.me().alt - a0), knocks: own, by, on };
 });
-check(r.hi > 2 && r.end < 1.5 && r.under > -0.2 && r.knocks === 0, 'on foot the wave lifts you and sets you down again', `${r.hi.toFixed(1)} m up`);
+check(r.hi > 2 && r.end < 1.5 && r.under > -0.2 && r.knocks === 0, 'on foot the wave lifts you and sets you down again', `${r.hi.toFixed(1)} m up, ${r.end.toFixed(1)} m off afterwards, ${r.under.toFixed(2)} under, ${r.by.length ? `a Scuttle ${r.by.join(', ')} m away knocked` : 'no knocks'}`);
 check(!r.on, 'and does not take you along');
 r = await page.evaluate(() => {
   const s = window.__sh;
-  const L = s.serpent().leaps[0];
-  s.serpentCome(L - 200);
-  s.putAt(s.serpentWay(L - 60));
-  s.lookAt(s.serpentWay(L - 50));
-  s.sim(0.05);
-  let n = 0;
-  let on = false;
-  s.bot(() => (s.board().on ? {} : { board: n++ % 2 === 0 }));
-  s.sim(20, () => ((on ||= s.serpent().riding), s.serpent().at.z < -16));
-  s.bot(null);
+  let on = 0;
+  // (twelve times, a little differently each time: it used to count as riding about one time in ten)
+  for (let i = 0; i < 12; i++) {
+    if (s.board().on) (s.bot(() => ({ board: true })), s.sim(0.05), s.bot(null));
+    s.sim(0.3 + i * 0.37);
+    const L = s.serpent().leaps[0];
+    s.serpentCome(L - 200);
+    s.putAt(s.serpentWay(L - 60));
+    s.lookAt(s.serpentWay(L - 50));
+    s.setAir(1);
+    s.sim(0.05);
+    let n = 0;
+    let was = false;
+    s.bot(() => (s.board().on ? {} : { board: n++ % 2 === 0 }));
+    s.sim(20, () => ((was ||= s.serpent().riding), s.serpent().at.z < -16));
+    s.bot(null);
+    if (was) on++;
+  }
   return { on };
 });
-check(!r.on, 'a board that lies still is passed by as well');
+check(r.on === 0, 'a board that lies still is passed by as well', `${r.on} of 12`);
 r = await page.evaluate(() => {
   const s = window.__sh;
   const L = s.serpent().leaps[0];
@@ -133,6 +152,7 @@ const surf = ({ kind, heavy, seed }) => {
   s.serpentCome(at - 130);
   s.putAt(s.serpentWay(at));
   s.lookAt(s.serpentWay(at + 8));
+  s.setAir(1); // (each ride with a tank of its own)
   s.sim(0.05);
   const off = window.__off(kind) * 40;
   const knocks = s.me().knocks;
@@ -184,7 +204,8 @@ check(rides.newcomer.filter((g) => g.on).length >= 4, 'newcomers catch it about 
 check(rides.practised.some((g) => g.share >= 1), 'practised players can ride it all the way round the world');
 check(rides.practised.some((g) => g.share < 1), 'but not every time');
 check(mean(rides.practised) > mean(rides.newcomer) * 2, 'practice takes you much further', `${mean(rides.practised).toFixed(0)} m and ${mean(rides.newcomer).toFixed(0)} m on average`);
-check(rides.practised.every((g) => !g.lap && g.air > 0.05), 'coming through the first gate on the wave starts no race, and no ride ends for want of air');
+// (whoever missed the wave and rides through the gate does start the race, as they should)
+check(rides.practised.every((g) => (!g.on || !g.lap) && g.air > 0.05), 'coming through the first gate on the wave starts no race, and no ride ends for want of air', rides.practised.map((g) => `${g.on ? 'wave' : 'no wave'}${g.lap ? ', race' : ''}, air ${g.air.toFixed(2)}`).join('; '));
 r = await sh('serpent');
 check(['rode', 'leap', 'whole'].every((w) => r.done.includes(w)), 'the ride, the leap, and the whole way round are remembered', r.done.join(', '));
 

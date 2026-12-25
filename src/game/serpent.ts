@@ -449,7 +449,8 @@ export class Serpent {
     this.touch = on || foot || leaping ? 0 : this.touch + dt; // (there is no wave to be on while it leaps)
     if (!this.riding) {
       this.onFor = on ? this.onFor + dt : 0;
-      if (this.onFor > 1.1) {
+      // (in front of the crest: somebody the wave is just slipping away under is not riding it)
+      if (this.onFor > 1.1 && this.at.z > 0) {
         this.riding = true;
         this.carried = this.under = 0;
         this.told = this.over = false;
