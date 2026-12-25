@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Serpent } from './serpent';
 import { Deep } from './deep';
+import { Flock } from './flock';
 import { Whale } from './whale';
 import { SongPlace, makeMoon, type SongState } from './mystery';
 import { Party } from './ending';
@@ -310,6 +311,8 @@ export class Surface {
   serpent: Serpent | null = null;
   /** What swims under Frost's ice (see deep.ts). */
   deep: Deep | null = null;
+  /** Bloom's walking hill and its little ones (see flock.ts). */
+  flock: Flock | null = null;
   /** Lamp plants (Pebble's Glowwood). */
   readonly lamps: Lamp[] = [];
   /** What creatures notice about the astronaut (the game sets it each step). */
@@ -434,6 +437,7 @@ export class Surface {
     }
     if (def.id === 'dune') this.serpent = new Serpent(this);
     if (def.id === 'frost') this.deep = new Deep(this);
+    if (def.id === 'bloom') this.flock = new Flock(this);
     if (opts.detail !== false) {
       const kind: Record<string, MoteKind> = { pebble: 'sparkle', bloom: 'pollen', frost: 'snow', dune: 'dust' };
       this.motes = new Motes(kind[def.id], def.id === 'frost' ? 700 : 320);

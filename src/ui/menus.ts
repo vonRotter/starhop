@@ -64,6 +64,11 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
       for (const [k, w] of [['rode', 'serpentRode'], ['leap', 'serpentLeapt'], ['whole', 'serpentTook']]) html += `<div>${s.serpent.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
       html += '</div>';
     }
+    if (s.flock.length) {
+      html += `<div class="qcard"><h3>🐑 ${t('flockTitle')}</h3>`;
+      for (const [k, w] of [['some', 'flockSome'], ['drive', 'flockDrive'], ['all', 'flockAll']]) html += `<div>${s.flock.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
+      html += '</div>';
+    }
     if (s.deep.length) {
       html += `<div class="qcard"><h3>🫧 ${t('deepTitle')}</h3>`;
       for (const [k, w] of [['air', 'deepAir'], ['sky', 'deepSky'], ['one', 'deepOne']]) html += `<div>${s.deep.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;

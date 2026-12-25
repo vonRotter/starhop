@@ -435,6 +435,16 @@ const S: Record<string, [string, string]> = {
   serpentRode: ['You have ridden its wave', 'Du har ridd på bølgen dens'],
   serpentLeapt: ['It leapt over you, and you caught the wave again', 'Den hoppet over deg, og du tok igjen bølgen'],
   serpentTook: ['You rode one wave round the world', 'Du red én bølge rundt kloden'],
+  // the hill that walks
+  flockSee: ['Look! One of the hills is walking!', 'Se! En av bakkene går!'],
+  flockHelp: ['Its little ones flew off! They run from you, so go round behind them.', 'Småungene fløy av! De løper fra deg, så gå rundt bak dem.'],
+  flockCalls: ['It calls the rest of them home.', 'Den roper hjem resten.'],
+  flockDone: ['Everyone home! Look at its footsteps!', 'Alle er hjemme! Se på fotsporene!'],
+  flockMany: ['Five at once!', 'Fem på en gang!'],
+  flockTitle: ['The hill that walks', 'Bakken som går'],
+  flockSome: ['You brought five of its little ones home', 'Du fikk hjem fem av småungene'],
+  flockDrive: ['You brought home five at once', 'Du fikk hjem fem på en gang'],
+  flockAll: ['All ten home, and flowers in its footsteps', 'Alle ti hjemme, og blomster i fotsporene'],
   // the glimmer under the ice
   deepSee: ['Something big swims under the ice! Follow its light!', 'Noe stort svømmer under isen! Følg lyset!'],
   deepHelp: ['It is out of breath. Land hard on the ice, right over its light!', 'Den får ikke puste. Land hardt på isen, rett over lyset!'],
@@ -449,7 +459,7 @@ const S: Record<string, [string, string]> = {
   deepAir: ['You helped it breathe', 'Du hjalp den å puste'],
   deepSky: ['Three holes in one visit, and it lit the sky', 'Tre hull på ett besøk, og den tente himmelen'],
   deepOne: ['You broke the ice in one landing', 'Du knuste isen i én landing'],
-  boardWhale: ['No gliding on a whale', 'Man glir ikke på en hval'],
+  boardWhale: ['No gliding up here', 'Her oppe kan man ikke gli'],
   // the glide board
   pBoard: ['Take the glide board', 'Ta glidebrettet'],
   gotBoard: ['A glide board! Q: step on and off.', 'Et glidebrett! Q: gå på og av.'],

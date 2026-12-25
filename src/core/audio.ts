@@ -180,6 +180,28 @@ export const sfx = {
     noise(1.1, 0.05 + 0.3 * near, 900, 120);
     tone(80, 0.6, 'sine', 0.05 + 0.2 * near, -40);
   },
+  /** The hill that walks: a heavy step, a mild low call, and a sneeze (in, in, and out). */
+  hillStep: (near = 1) => tone(58, 0.22, 'sine', 0.05 + 0.2 * near, -18),
+  hillCall: (near = 1) => {
+    const v = 0.05 + 0.12 * near;
+    tone(110, 1.1, 'triangle', v, -22);
+    tone(82, 1.4, 'sine', v, 10, 0.2);
+  },
+  hillSniff: (near = 1) => {
+    noise(0.45, 0.03 + 0.1 * near, 500, 1400);
+    noise(0.6, 0.03 + 0.12 * near, 600, 2000);
+    tone(140, 0.5, 'triangle', 0.04 + 0.08 * near, 60, 0.9);
+    tone(165, 0.5, 'triangle', 0.04 + 0.08 * near, 90, 1.4);
+  },
+  hillSneeze: (near = 1) => {
+    noise(0.7, 0.1 + 0.35 * near, 2200, 200);
+    tone(230, 0.5, 'sawtooth', 0.04 + 0.08 * near, -150);
+  },
+  /** A little one is home: a happy squeak, higher for each. */
+  littleHome: (n: number) => {
+    tone(520 + n * 45, 0.12, 'triangle', 0.16, 180);
+    tone(700 + n * 45, 0.16, 'triangle', 0.14, 220, 0.11);
+  },
   /** The glimmer under the ice: a low, round call through the ice, a gasp, and its thanks. */
   deepCall: (near = 1) => {
     const v = 0.05 + 0.12 * near;

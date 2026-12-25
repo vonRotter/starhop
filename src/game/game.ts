@@ -13,6 +13,7 @@ import { portraits, thumbnails } from '../ui/thumbs';
 import { Board, TOP, TRAIL, type RideWorld } from './board';
 import { LAPS, type LapEvent } from './lap';
 import { THICK } from './deep';
+import { COUNT } from './flock';
 import { backY } from './whale';
 import { Bean, CHAR_HEIGHT } from './models';
 import { HOSTILE, PLANETS, SPECIES, STORM_RADIUS, SUN_RADIUS, planetById, type PlanetDef, type PlanetId, type ResourceId } from './planets';
@@ -1039,6 +1040,7 @@ export class Game {
         this.stepWhale(dt);
         this.stepSerpent(dt);
         this.stepDeep(dt);
+        this.stepFlock(dt);
         this.stepTrials(dt);
         this.stepLap(dt);
         const e = this.surface.song?.update(dt, this.time, { foot: this.mode === 'foot', pos: this.player.pos, noise: this.noise });
@@ -1974,7 +1976,7 @@ export class Game {
     const lvl = surf.waterAt(p.pos);
     const bottom = surf.groundAtP(p.pos, pa);
     const float = lvl !== null ? lvl - SWIM_DEPTH : -Infinity;
-    const back = surf.whale?.backAt(p.pos, p.onGround ? 0.65 : 1) ?? null; // (a jump that all but makes it scrambles up)
+    const back = (surf.whale ?? surf.flock)?.backAt(p.pos, p.onGround ? 0.65 : 1) ?? null; // (a jump that all but makes it scrambles up)
     const ground = Math.max(bottom, float, back ?? -Infinity);
     const wasAir = !p.onGround;
     const wasSwimming = this.swimming;
@@ -2615,6 +2617,88 @@ export class Game {
     }
   }
 
+  private toldFlock = { see: false, help: false };
+
+  /** The hill that walks, and the little ones to bring home. */
+  private stepFlock(dt: number): void {
+    const surf = this.surface!;
+    const flock = surf.flock;
+    if (!flock) return;
+    const p = this.player;
+    const s = this.state;
+    const foot = this.mode === 'foot';
+    if (!foot) this.aboard = false;
+    const busy = surf.lap.running || !!surf.trials.now || !!this.feast || this.inCave;
+    const evs = flock.update(dt, this.time, { pos: foot ? p.pos : this.ship.pos, foot, busy, noise: this.board.on ? 3 : this.noise, slow: this.extraTime ? 1.7 : 1 });
+    if (flock.state === 'away') {
+      this.aboard = false;
+      return;
+    }
+    if (this.aboard) {
+      // on its back: along with it
+      const a = surf.alt(p.pos);
+      p.pos.applyMatrix4(flock.moved);
+      if (!p.onGround) surf.globe.setAlt(p.pos, a);
+      this.camera.position.applyMatrix4(flock.moved);
+      this.bean.group.position.copy(p.pos);
+      this.carryFrame(p.pos);
+      if (flock.backAt(p.pos, 1) === null) this.aboard = false;
+    } else if (foot) flock.nudge(p.pos);
+    const tell = (key: string, secs: number, extra = ''): void => {
+      this.hud.toast(`🐑 ${t(key)}${extra}`, secs);
+      say(t(key));
+    };
+    const first = (what: string): boolean => {
+      if (s.flock.includes(what)) return false;
+      s.flock.push(what);
+      return true;
+    };
+    if (flock.state === 'gather') this.hud.status(`${flock.left < 12 ? '!' : ''}🐑 ${flock.home}/${COUNT} · ⏱ ${Math.ceil(flock.left)}`);
+    for (const e of evs) {
+      if (e.kind === 'home') {
+        sfx.littleHome(e.n);
+        if (e.drive && first('drive')) {
+          s.inv.crystal += 2;
+          this.hud.inventory(s, 'crystal');
+          tell('flockMany', 2.5, ' +2 💎');
+          this.save();
+        }
+        if (e.n === 5 && first('some')) this.save();
+      } else if (e.kind === 'done') {
+        if (e.n < COUNT) continue;
+        sfx.medal();
+        sfx.hillCall(1);
+        const got = first('all');
+        if (got) {
+          s.inv.crystal += 3;
+          this.hud.inventory(s, 'crystal');
+        }
+        tell('flockDone', 5, got ? ' +3 💎' : '');
+        this.save();
+      } else {
+        const near = clamp(1 - e.dist / 80, 0, 1);
+        if (near <= 0) continue;
+        if (e.kind === 'step') {
+          sfx.hillStep(near * near);
+          if (e.dist < 16 && foot) this.shake = Math.max(this.shake, 0.12);
+        } else if (e.kind === 'comes') {
+          sfx.hillCall(near);
+          if (!this.toldFlock.see) tell('flockSee', 5);
+          this.toldFlock.see = true;
+        } else if (e.kind === 'sniff') sfx.hillSniff(near);
+        else if (e.kind === 'sneeze') {
+          sfx.hillSneeze(near);
+          if (foot && e.dist < 40) this.shake = Math.max(this.shake, 0.7 * near);
+          if (!this.toldFlock.help) tell('flockHelp', 6);
+          this.toldFlock.help = true;
+        } else {
+          sfx.hillCall(near);
+          tell('flockCalls', 3.5);
+        }
+      }
+    }
+  }
+
   private lapEvent(e: LapEvent): void {
     const s = this.state;
     const surf = this.surface!;
@@ -2747,6 +2831,7 @@ export class Game {
     }
     surf.whale?.keepCamera(want);
     surf.serpent?.keepCamera(want);
+    surf.flock?.keepCamera(want);
     // and out of the water
     const lvl = surf.waterAt(want);
     if (lvl !== null && surf.alt(want) < lvl + 0.6) surf.globe.setAlt(want, lvl + 0.6);
@@ -4349,6 +4434,8 @@ export class Game {
         d.d.copy(d.way[n]);
         d.state = 'swim';
       },
+      flock: () => (this.surface?.flock ? { ...this.surface.flock.view(), aboard: this.aboard, done: [...this.state.flock] } : null),
+      flockCome: () => this.surface!.flock!.come(this.player.pos),
       /** Straight up, h metres. */
       liftMe: (h: number) => {
         const surf = this.surface!;
