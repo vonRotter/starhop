@@ -521,7 +521,7 @@ function light(surf: Surface, c: Creature, m: Mind, dt: number, time: number, ne
     if (m.t <= 0 && m.n > 0) {
       // the light has gone: up again, one step at a time
       m.n--;
-      m.t = 2.5;
+      m.t = 4;
       if (m.n === 0) m.last = -1;
     }
     // drifts about over its own patch

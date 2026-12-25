@@ -16,7 +16,7 @@ import type { Surface } from './surface';
 
 /** How many little ones, and how long it waits for them (seconds). */
 export const COUNT = 10;
-const TIME = 120;
+const TIME = 100;
 /** Metres a second, on its way. */
 const WALK = 4.2;
 /** Half its size across, up, and along; and how high its middle is, standing and sitting. */
@@ -72,6 +72,8 @@ interface Little {
   /** Seconds it has been running, and how long it still has to catch its breath. */
   run: number;
   puff: number;
+  /** Seconds left of slipping back past you, from the far edge. */
+  bolt: number;
 }
 
 const _a = new THREE.Vector3();
@@ -429,7 +431,19 @@ export class Flock {
     const scare = see.foot ? SCARE[see.noise] : 0;
     const want = new THREE.Vector3();
     q.calm += dt;
-    if (near < scare) {
+    // driven out as far as it dares, it slips back past you (so nothing gets stuck out there with you)
+    if (q.bolt <= 0 && mum > FAR - 1.5 && near < scare) q.bolt = 3.4;
+    if (q.bolt > 0) {
+      q.bolt = mum < 36 ? 0 : q.bolt - dt;
+      want.copy(g.towards(q.d, this.d, _b));
+      if (near < 5) {
+        // round you, on the side it is on already
+        const side = _d.crossVectors(q.d, g.towards(q.d, me, _c));
+        want.addScaledVector(side, (side.dot(want) < 0 ? -1.1 : 1.1) * (1 - near / 5));
+      }
+      want.normalize().multiplyScalar(8.5);
+      q.run = q.puff = 0;
+    } else if (near < scare) {
       const k = 1 - near / scare;
       want.copy(g.towards(q.d, me, _b)).negate();
       // with the others it can see
@@ -785,7 +799,7 @@ export class Flock {
     this.surf.scene.add(o);
     const a = i * 2.4;
     const k = 0.25 + 0.5 * Math.sqrt(i / COUNT);
-    return { o, body, state: 'ride', d: new THREE.Vector3(0, 1, 0), v: new THREE.Vector3(), t: 0, secs: 1, from: new THREE.Vector3(), to: new THREE.Vector3(), slot: new THREE.Vector3(Math.cos(a) * HX * k, 0, 0.7 + Math.sin(a) * HZ * k * 0.7), mark, hop: i * 0.3, wild: i * 1.7, calm: 2, run: 0, puff: 0 };
+    return { o, body, state: 'ride', d: new THREE.Vector3(0, 1, 0), v: new THREE.Vector3(), t: 0, secs: 1, from: new THREE.Vector3(), to: new THREE.Vector3(), slot: new THREE.Vector3(Math.cos(a) * HX * k, 0, 0.7 + Math.sin(a) * HZ * k * 0.7), mark, hop: i * 0.3, wild: i * 1.7, calm: 2, run: 0, puff: 0, bolt: 0 };
   }
 
   /** Tests. */
