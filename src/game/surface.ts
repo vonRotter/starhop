@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Serpent } from './serpent';
+import { Deep } from './deep';
 import { Whale } from './whale';
 import { SongPlace, makeMoon, type SongState } from './mystery';
 import { Party } from './ending';
@@ -175,6 +176,10 @@ const _d = new THREE.Vector3();
 const _d2 = new THREE.Vector3();
 const _w = new THREE.Vector3();
 
+/** Frost's sky while its northern lights blaze. */
+const NIGHT_TOP = new THREE.Color(0x141a5a);
+const NIGHT_HORIZON = new THREE.Color(0x6a78d0);
+
 const skyVert = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -201,7 +206,18 @@ const skyFrag = /* glsl */ `
       float hgt = smoothstep(0.12, 0.35, d.y) * (1.0 - smoothstep(0.6, 0.95, d.y));
       float a = pow(max(0.0, band), 2.0) * hgt;
       vec3 ac = mix(vec3(0.35, 1.0, 0.75), vec3(1.0, 0.5, 0.9), 0.5 + 0.5 * sin(d.z * 2.5 + d.x + uTime * 0.1));
-      col = mix(col, ac, a * 0.45 * uAurora);
+      col = mix(col, ac, min(0.9, a * 0.45 * uAurora));
+      // when they blaze: curtains with folds, right down to the horizon
+      float more = clamp(uAurora - 1.0, 0.0, 1.0);
+      if (more > 0.0) {
+        float w = atan(d.x, d.z);
+        float fold = sin(w * 3.0 + uTime * 0.16 + sin(w * 5.0 - uTime * 0.23) * 0.9);
+        float low = 0.16 + 0.1 * fold;
+        float curtain = smoothstep(low - 0.05, low + 0.03, d.y) * exp(-max(0.0, d.y - low) * 4.2);
+        float rays = 0.62 + 0.38 * sin(w * 46.0 + sin(w * 17.0 + uTime * 0.5) * 2.5);
+        vec3 cc = mix(vec3(0.25, 1.0, 0.7), vec3(0.95, 0.35, 0.95), smoothstep(0.05, 0.55, d.y - low + 0.12 * fold));
+        col += cc * curtain * rays * (0.65 + 0.35 * sin(w * 2.0 - uTime * 0.3)) * more * 0.85;
+      }
     }
     float s = max(0.0, dot(d, normalize(uSunDir)));
     col += vec3(1.0, 0.95, 0.8) * (pow(s, 400.0) * 1.5 + pow(s, 12.0) * 0.25);
@@ -292,6 +308,8 @@ export class Surface {
   whale: Whale | null = null;
   /** Dune's sand serpent, and the wave it pushes (see serpent.ts). */
   serpent: Serpent | null = null;
+  /** What swims under Frost's ice (see deep.ts). */
+  deep: Deep | null = null;
   /** Lamp plants (Pebble's Glowwood). */
   readonly lamps: Lamp[] = [];
   /** What creatures notice about the astronaut (the game sets it each step). */
@@ -311,7 +329,7 @@ export class Surface {
   /** Bloom's moss cave under the forest. */
   readonly cave: Cave | null = null;
   /** Little steaming vents in Frost's basin (world points at their mouths). */
-  private readonly fumaroles: THREE.Vector3[] = [];
+  readonly fumaroles: THREE.Vector3[] = [];
   private terrain: THREE.Mesh | null = null;
   /** The map frame things are being laid out in (the pad's, or a place's while it is built). */
   private fr: MapFrame;
@@ -415,6 +433,7 @@ export class Surface {
       this.whale = new Whale(this);
     }
     if (def.id === 'dune') this.serpent = new Serpent(this);
+    if (def.id === 'frost') this.deep = new Deep(this);
     if (opts.detail !== false) {
       const kind: Record<string, MoteKind> = { pebble: 'sparkle', bloom: 'pollen', frost: 'snow', dune: 'dust' };
       this.motes = new Motes(kind[def.id], def.id === 'frost' ? 700 : 320);
@@ -1849,6 +1868,20 @@ export class Surface {
     (u.uHorizon.value as THREE.Color).copy(this.skyHorizon).lerp(DUSK_HORIZON, k);
     (this.scene.fog as THREE.Fog).color.copy(u.uHorizon.value as THREE.Color);
   }
+
+  /** Frost: evening falls and the northern lights blaze, 0..1 (deep.ts). */
+  blaze(k: number): void {
+    if (Math.abs(k - this.blazing) < 0.002 && (k > 0.002 || this.blazing === 0)) return;
+    this.blazing = k > 0.002 ? k : 0;
+    k = this.blazing;
+    this.sun.intensity = lerp(2.2, 1.35, k);
+    const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
+    u.uAurora.value = 1 + 1.25 * k;
+    (u.uTop.value as THREE.Color).copy(this.skyTop).lerp(NIGHT_TOP, k * 0.9);
+    (u.uHorizon.value as THREE.Color).copy(this.skyHorizon).lerp(NIGHT_HORIZON, k * 0.85);
+    (this.scene.fog as THREE.Fog).color.copy(u.uHorizon.value as THREE.Color);
+  }
+  private blazing = 0;
 
   /** 0 in daylight, 1 deep in Pebble's Glowwood. */
   private dusk = 0;

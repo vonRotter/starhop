@@ -180,6 +180,32 @@ export const sfx = {
     noise(1.1, 0.05 + 0.3 * near, 900, 120);
     tone(80, 0.6, 'sine', 0.05 + 0.2 * near, -40);
   },
+  /** The glimmer under the ice: a low, round call through the ice, a gasp, and its thanks. */
+  deepCall: (near = 1) => {
+    const v = 0.05 + 0.12 * near;
+    tone(131, 0.8, 'sine', v, 40);
+    tone(175, 1.3, 'sine', v, -50, 0.55);
+    tone(350, 0.9, 'sine', v * 0.3, -90, 0.6);
+  },
+  deepGasp: (near = 1, left = 1) => {
+    tone(150 - 50 * (1 - left), 0.28, 'sine', 0.04 + 0.14 * near, 60);
+    noise(0.22, 0.02 + 0.05 * near, 500, 900);
+  },
+  deepThanks: () => {
+    noise(1.5, 0.26, 700, 200);
+    [262, 330, 392, 523].forEach((f, i) => tone(f, 0.7, 'sine', 0.13, 30, 0.5 + i * 0.16));
+  },
+  /** Ice: a tap, a crack, and all the way through. */
+  iceCrack: (power: number) => {
+    noise(0.12 + 0.3 * power, 0.12 + 0.2 * Math.min(1, power), 3200, 700);
+    tone(520 - 260 * Math.min(1, power), 0.18, 'square', 0.05 + 0.06 * power, -200);
+    if (power > 0.3) tone(90, 0.4, 'sine', 0.2 * Math.min(1, power), -40);
+  },
+  iceBreak: () => {
+    noise(0.9, 0.4, 2600, 200);
+    [1568, 1175, 1976, 1319].forEach((f, i) => tone(f, 0.25, 'triangle', 0.09, -300, i * 0.05));
+    tone(70, 0.6, 'sine', 0.3, -30);
+  },
   /** The sun disc spinning up: a bright rising run. */
   sunDisc: () => {
     [523, 659, 784, 988, 1175].forEach((f, i) => tone(f, 0.5, 'sine', 0.16, 0, i * 0.12));

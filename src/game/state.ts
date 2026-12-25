@@ -70,6 +70,8 @@ export interface GameState {
   whale: string[];
   /** The sand serpent (serpent.ts): 'rode', 'leap', and 'whole', each once done. */
   serpent: string[];
+  /** The glimmer under the ice (deep.ts): 'air', 'sky', and 'one', each once done. */
+  deep: string[];
   /** The feast lantern has been lit: the game has been finished (ending.ts). */
   ended: boolean;
 }
@@ -111,6 +113,7 @@ export function newState(): GameState {
     rides: {},
     whale: [],
     serpent: [],
+    deep: [],
     ended: false,
   };
 }

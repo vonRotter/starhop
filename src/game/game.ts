@@ -12,6 +12,7 @@ import { itemName, renderCraft, renderLog, type LogTab } from '../ui/menus';
 import { portraits, thumbnails } from '../ui/thumbs';
 import { Board, TOP, TRAIL, type RideWorld } from './board';
 import { LAPS, type LapEvent } from './lap';
+import { THICK } from './deep';
 import { backY } from './whale';
 import { Bean, CHAR_HEIGHT } from './models';
 import { HOSTILE, PLANETS, SPECIES, STORM_RADIUS, SUN_RADIUS, planetById, type PlanetDef, type PlanetId, type ResourceId } from './planets';
@@ -1037,6 +1038,7 @@ export class Game {
       if (!this.overlay && !this.fade) {
         this.stepWhale(dt);
         this.stepSerpent(dt);
+        this.stepDeep(dt);
         this.stepTrials(dt);
         this.stepLap(dt);
         const e = this.surface.song?.update(dt, this.time, { foot: this.mode === 'foot', pos: this.player.pos, noise: this.noise });
@@ -2516,6 +2518,103 @@ export class Game {
     }
   }
 
+  /** How fast the astronaut was falling before this step, and whether they were in the air. */
+  private fall = { v: 0, air: false };
+  private toldDeep = { see: false, help: false, hops: 0 };
+
+  /** What swims under Frost's ice, and the holes you break for it. */
+  private stepDeep(dt: number): void {
+    const surf = this.surface!;
+    const deep = surf.deep;
+    if (!deep) return;
+    const p = this.player;
+    const s = this.state;
+    const foot = this.mode === 'foot';
+    const busy = surf.lap.running || !!surf.trials.now || !!this.feast || this.inCave;
+    const evs = deep.update(dt, this.time, { pos: foot ? p.pos : this.ship.pos, foot, busy, ship: this.ship.pos, look: this.wv(Math.sin(this.footYaw), 0, Math.cos(this.footYaw), new THREE.Vector3()), slow: this.extraTime ? 1.7 : 1 });
+    // down on the ice (`fall` still holds the speed from the step before)
+    if (foot && this.fall.air && p.onGround) evs.push(...deep.hit(p.pos, this.fall.v));
+    this.fall.air = foot && !p.onGround;
+    this.fall.v = -p.vy;
+    if (deep.state === 'away') return;
+    if (foot) deep.nudge(p.pos, dt);
+    const tell = (key: string, secs: number, extra = ''): void => {
+      this.hud.toast(`🫧 ${t(key)}${extra}`, secs);
+      say(t(key));
+    };
+    const first = (what: string): boolean => {
+      if (s.deep.includes(what)) return false;
+      s.deep.push(what);
+      return true;
+    };
+    if (deep.state === 'wait') this.hud.status(`${deep.breath < 8 ? '!' : ''}🫧 ${Math.ceil(deep.breath)} · 🧊 ${Math.max(1, Math.ceil((deep.ice / THICK[deep.leg]) * 100))} %`);
+    for (const e of evs) {
+      if (e.kind === 'hit') {
+        sfx.iceCrack(e.power);
+        this.shake = Math.max(this.shake, Math.min(1, e.power * 1.1));
+        if (e.near && e.power > 0.1) sfx.chime(4);
+        // hopping will do it on the first ice; from then on it takes height
+        if (e.power < 0.12 && ++this.toldDeep.hops === 5) tell('deepHigh', 3.5);
+      } else if (e.kind === 'open') {
+        sfx.iceBreak();
+        sfx.deepThanks();
+        this.shake = Math.max(this.shake, 1);
+        this.stepOff(false);
+        // off the edge as it comes up
+        const d = this.lv(_v.subVectors(p.pos, e.at), _v2);
+        const l = Math.hypot(d.x, d.z) || 1;
+        p.vx = (d.x / l) * 5.5;
+        p.vz = (d.z / l) * 5.5;
+        p.vy = 9;
+        p.onGround = false;
+        this.fall.air = false;
+        this.air = 1;
+        if (e.one && first('one')) {
+          s.inv.crystal += 2;
+          this.hud.inventory(s, 'crystal');
+          tell('deepSmash', 3, ' +2 💎');
+        } else if (e.n < 3) tell(first('air') || e.n === 1 ? 'deepOpen' : 'deepNext', 3.5);
+        first('air');
+        this.save();
+      } else {
+        const near = clamp(1 - e.dist / 70, 0, 1);
+        if (e.kind === 'comes') {
+          sfx.deepCall(1);
+          if (!this.toldDeep.see) tell('deepSee', 5);
+          this.toldDeep.see = true;
+        } else if (e.kind === 'waits') {
+          sfx.deepCall(near);
+          if (near > 0 && !this.toldDeep.help) {
+            this.toldDeep.help = true;
+            tell('deepHelp', 5);
+          }
+        } else if (e.kind === 'gasp') {
+          if (near > 0) sfx.deepGasp(near, clamp(deep.breath / 14, 0, 1));
+        } else if (e.kind === 'back') {
+          sfx.deepCall(near);
+          if (near > 0) tell('deepBack', 4);
+        } else if (e.kind === 'last') {
+          tell('deepLast', 4);
+          sfx.deepCall(1);
+        } else if (e.kind === 'leap') {
+          sfx.serpentLeap(1);
+          sfx.deepThanks();
+          this.shake = Math.max(this.shake, 0.5);
+        } else {
+          sfx.serpentDive(1);
+          sfx.waking();
+          const got = first('sky');
+          if (got) {
+            s.inv.crystal += 3;
+            this.hud.inventory(s, 'crystal');
+          }
+          tell('deepLights', 5, got ? ' +3 💎' : '');
+          this.save();
+        }
+      }
+    }
+  }
+
   private lapEvent(e: LapEvent): void {
     const s = this.state;
     const surf = this.surface!;
@@ -2621,7 +2720,7 @@ export class Game {
     // on the board the camera falls back and the view widens with speed
     const rush = this.board.on ? clamp((this.board.speed - 6) / (TOP - 6), 0, 1) : 0;
     this.rush += (rush - this.rush) * dampFactor(3, dt);
-    this.above += ((surf.serpent?.overhead ?? 0) - this.above) * dampFactor(4, dt);
+    this.above += (Math.max(surf.serpent?.overhead ?? 0, surf.deep?.overhead ?? 0) - this.above) * dampFactor(4, dt);
     const dist = 7.5 + 1.2 * this.peek + 2.2 * this.rush + 3.5 * this.above;
     const pitch = THREE.MathUtils.lerp(Math.min(1.15, this.footPitch + 0.32 * this.peek), 0.02, this.above * 0.8);
     const target = _v.copy(p.pos).addScaledVector(this.frameUp, 1.9);
@@ -4239,6 +4338,23 @@ export class Game {
         const v = (): THREE.Vector3 => new THREE.Vector3();
         const h = this.surface!.serpent!.headAt(s, { d: v(), f: v(), s: v() }, side, false);
         return h.d.multiplyScalar(g.r + g.heightAt(h.d)).add(g.c).toArray();
+      },
+      deep: () => (this.surface?.deep ? { ...this.surface.deep.view(), done: [...this.state.deep] } : null),
+      /** It comes now (true), or there is no thin ice near (false). */
+      deepCome: () => this.surface!.deep!.come(this.player.pos, this.ship.pos),
+      /** Straight on to its breathing place: `n` of the three. */
+      deepSkip: (n: number) => {
+        const d = this.surface!.deep! as unknown as { freeze(n: number): void; d: THREE.Vector3; way: THREE.Vector3[]; state: string };
+        d.freeze(n);
+        d.d.copy(d.way[n]);
+        d.state = 'swim';
+      },
+      /** Straight up, h metres. */
+      liftMe: (h: number) => {
+        const surf = this.surface!;
+        surf.globe.setAlt(this.player.pos, surf.alt(this.player.pos) + h);
+        this.player.onGround = false;
+        this.player.vy = 0;
       },
       heightHere: (q: number[]) => this.surface!.heightUnder(_v.fromArray(q)),
       solidAt: (q: number[]) => !this.surface!.isOpen(this.surface!.globe.up(_v.fromArray(q), new THREE.Vector3()), 0.6),
