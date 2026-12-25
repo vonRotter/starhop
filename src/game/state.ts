@@ -74,6 +74,8 @@ export interface GameState {
   deep: string[];
   /** The hill that walks (flock.ts): 'some', 'drive', and 'all', each once done. */
   flock: string[];
+  /** The comet (comet.ts): 'head', 'round', and 'sparks', each once done. */
+  comet: string[];
   /** The feast lantern has been lit: the game has been finished (ending.ts). */
   ended: boolean;
 }
@@ -117,6 +119,7 @@ export function newState(): GameState {
     serpent: [],
     deep: [],
     flock: [],
+    comet: [],
     ended: false,
   };
 }

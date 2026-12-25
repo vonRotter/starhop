@@ -150,6 +150,16 @@ export const sfx = {
     noise(1.8, 0.3, 260, 90);
     tone(62, 1.6, 'sawtooth', 0.07, 24);
   },
+  /** Ice rushing past, the sun drawing breath, and the sun blowing. */
+  icePast: () => noise(0.35, 0.16, 2600, 900),
+  sunWarn: () => {
+    [330, 330, 330].forEach((f, i) => tone(f, 0.22, 'triangle', 0.16, 60, i * 0.8));
+    tone(82, 2.6, 'sine', 0.16, 120);
+  },
+  sunBlow: () => {
+    noise(1.2, 0.36, 500, 2600);
+    tone(70, 1.1, 'sine', 0.2, -20);
+  },
   /** The sky whale sings: long, sliding, deep, and softer from far off. */
   whale: (near = 1) => {
     const v = 0.05 + 0.13 * near;

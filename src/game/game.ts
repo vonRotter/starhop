@@ -5,7 +5,7 @@ import { getLang, onLangChange, setLang, t, type Lang } from '../core/i18n';
 import { Input, type Action, type FlightInput, type FootInput } from '../core/input';
 import { clamp, dampFactor, rand } from '../core/math';
 import { makeComposer, skyEnvironment, type Composer } from '../core/look';
-import { COLORS, RIM, liteSwap } from '../core/palette';
+import { COLORS, RIM, basic, liteSwap } from '../core/palette';
 import { hasVoice, say, setVoice, stopVoice, voiceOn } from '../core/voice';
 import { Hud, keyCap, RES_ICON, type Marker } from '../ui/hud';
 import { itemName, renderCraft, renderLog, type LogTab } from '../ui/menus';
@@ -13,6 +13,7 @@ import { portraits, thumbnails } from '../ui/thumbs';
 import { Board, TOP, TRAIL, type RideWorld } from './board';
 import { LAPS, type LapEvent } from './lap';
 import { THICK } from './deep';
+import { HEAD_R, SPARKS, START, cometAt, type CometEvent } from './comet';
 import { COUNT } from './flock';
 import { backY } from './whale';
 import { Bean, CHAR_HEIGHT } from './models';
@@ -66,6 +67,7 @@ const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
 const _qi = new THREE.Quaternion();
 const _fq = new THREE.Quaternion();
 const _fu = new THREE.Vector3();
@@ -636,6 +638,10 @@ export class Game {
 
   /** Paint, hat and the flight numbers from upgrades. */
   private applyGear(): void {
+    // round the sun with a comet: its blue stays in the engines
+    const blue = this.state.comet.includes('round');
+    for (const f of this.ship.model.flames) f.material = basic(blue ? 0x58c8ff : 0xffa040, { transparent: true, opacity: 0.8, additive: true });
+    for (const g of this.ship.model.glows) if (g instanceof THREE.Sprite) g.material.color.setHex(blue ? 0x70d0ff : 0xffb060);
     const s = this.state;
     const paint = this.ship.model.paint;
     paint.color.setHex(PAINT_COLORS[s.paint] ?? PAINT_COLORS.coral);
@@ -985,6 +991,7 @@ export class Game {
         this.openLog();
       } else {
         this.updateFade(dt);
+        this.space.comet.clock += dt;
         if (this.mode === 'space') this.updateSpace(dt);
         else if (this.mode === 'air') this.updateAir(dt);
         else if (this.mode === 'foot') this.updateFoot(dt);
@@ -1189,9 +1196,16 @@ export class Game {
     const s = this.ship;
     const i = this.input;
     if (i.pressed('target')) this.cycleTarget();
+    if (this.space.comet.riding && (i.pressed('autopilot') || i.pressed('hyper'))) {
+      // off somewhere else: the comet's tail lets go first
+      this.space.comet.release();
+      this.cometEvent({ kind: 'out' });
+    }
     if (i.pressed('autopilot')) this.setAutopilot(!this.autopilot);
     if (i.pressed('hyper')) this.tryHyper();
     if (i.pressed('land')) this.hud.toast(t('tooHigh'));
+    const comet = this.space.comet;
+    if (comet.riding) return this.rideComet(dt);
     if (!this.hyper) this.pilot(dt);
     if (this.autopilot && !this.hyper) {
       const target = planetById(this.state.target);
@@ -1235,6 +1249,7 @@ export class Game {
     this.racePrev.copy(s.pos);
     s.updateFlight(dt);
     this.raceEvent(this.race.update(dt, this.racePrev, s.pos, s.vel));
+    if (!this.hyper && !this.fade && !this.autopilot && !this.raceAuto && !this.race.running) this.meetComet(dt);
     // the sun is too hot to touch
     const ds = s.pos.length();
     if (ds < SUN_RADIUS * 1.5) {
@@ -1276,6 +1291,141 @@ export class Game {
     setHum(0.3 + s.thrust * 0.7, s.boosting);
     this.chaseCamera(dt);
   }
+
+  /** Near the comet: a word about it the first time, its hard head, and the stream that takes hold. */
+  private meetComet(dt: number): void {
+    const s = this.ship;
+    const comet = this.space.comet;
+    comet.place();
+    const far = comet.local(s.pos, _w).length();
+    if (!this.toldComet && !this.state.comet.includes('head') && far < 1900) {
+      this.toldComet = true;
+      this.hud.toast(`☄️ ${t('cometSee')}`, 6);
+      say(t('cometSee'));
+    }
+    if (far < HEAD_R + 6) {
+      comet.world(_w.setLength(HEAD_R + 6), s.pos);
+      _v.subVectors(s.pos, comet.group.position).normalize();
+      s.vel.copy(comet.vel).addScaledVector(_v, 60);
+      this.shake = 1.2;
+      sfx.bump();
+      return;
+    }
+    if (!comet.catchShip(s.pos, dt)) return;
+    this.letGoHeld = true;
+    this.cometEvent({ kind: 'in' });
+  }
+
+  /** In the comet's stream: it holds the nose to the head; steering moves the ship sideways. */
+  private rideComet(dt: number): void {
+    const s = this.ship;
+    const comet = this.space.comet;
+    const f = this.flightInput();
+    const letGo = f.slide && !this.letGoHeld;
+    this.letGoHeld = f.slide;
+    if (s.energy <= 1) s.boostLocked = true;
+    else if (s.energy > s.params.energy * 0.3) s.boostLocked = false;
+    s.boosting = f.boost && !s.boostLocked && !comet.aboard && comet.stun <= 0;
+    s.sliding = false;
+    s.energy = clamp(s.energy + (s.boosting ? -s.params.boostDrain * 1.6 : s.params.energyRegen * (comet.aboard ? 2 : 1)) * dt, 0, s.params.energy);
+    comet.place();
+    const evs = comet.ride(dt, { x: f.yaw + f.strafeX + f.roll * 0.6, y: f.pitch + f.strafeY, climb: f.throttleDelta, boost: s.boosting, letGo }, this.extraTime ? 1.7 : 1);
+    comet.world(comet.at, s.pos);
+    // the nose to the head, leaning into the way it moves, and right round when it is hit
+    const lean = clamp(comet.v.x / 62, -1, 1);
+    const roll = comet.stun > 0 ? Math.pow(comet.stun / 1.1, 1.5) * Math.PI * 4 : 0;
+    _q.setFromEuler(_e.set(clamp(comet.v.y / 62, -1, 1) * 0.16, -lean * 0.16, 0));
+    s.quat.slerp(_q.premultiply(comet.group.quaternion), dampFactor(5, dt));
+    s.angVel.set(0, 0, 0);
+    s.forward(s.vel).multiplyScalar(Math.max(0, -comet.v.z));
+    s.thrust = s.boosting ? 1 : clamp(0.45 + f.throttleDelta * 0.4, 0.1, 1);
+    s.updateVisuals(dt, this.time);
+    s.root.rotateZ(-lean * 0.55 + roll);
+    setHum(0.3 + s.thrust * 0.7, s.boosting);
+    this.chaseCamera(dt);
+    for (const e of evs) this.cometEvent(e);
+    if (comet.riding) {
+      const fl = comet.flare;
+      const hot = comet.aboard && comet.sunDist < 2100;
+      this.hud.status(!comet.aboard ? `☄️ ${Math.max(0, Math.round((comet.at.z - 130) / 10) * 10)} m` : hot ? `${fl.state === 'rest' ? '' : '!'}☀️ ${fl.state === 'blow' ? t('cometHide') : Math.ceil(fl.state === 'warn' ? fl.t : fl.t + 2.6)} · ✨ ${comet.sparks}/${SPARKS}` : null);
+    }
+  }
+
+  private cometEvent(e: CometEvent): void {
+    const s = this.state;
+    const comet = this.space.comet;
+    const tell = (key: string, secs: number, extra = ''): void => {
+      this.hud.toast(`☄️ ${t(key)}${extra}`, secs);
+      say(t(key));
+    };
+    const first = (what: string): boolean => {
+      if (s.comet.includes(what)) return false;
+      s.comet.push(what);
+      this.save();
+      return true;
+    };
+    const prize = (n: number): void => {
+      s.inv.crystal += n;
+      this.hud.inventory(s, 'crystal');
+      sfx.medal();
+      this.save();
+    };
+    if (e.kind === 'in') {
+      sfx.whoosh();
+      tell('cometIn', 5);
+    } else if (e.kind === 'hit') {
+      this.shake = 1.6;
+      sfx.bump();
+      this.hud.toast(t('bump'), 1);
+    } else if (e.kind === 'wave') sfx.icePast();
+    else if (e.kind === 'head') {
+      sfx.discover();
+      first('head');
+      tell(comet.sunDist < 2100 ? 'cometHeadHot' : 'cometHead', 6);
+    } else if (e.kind === 'warn') {
+      sfx.sunWarn();
+      if (++this.toldFlare <= 2) tell('cometWarn', 2.5);
+    } else if (e.kind === 'blow') {
+      sfx.sunBlow();
+      this.shake = Math.max(this.shake, 0.6);
+    } else if (e.kind === 'off') {
+      this.shake = 2;
+      tell('cometOff', 4);
+    } else if (e.kind === 'spark') {
+      sfx.chime(e.n);
+      if (e.n === SPARKS) {
+        const got = first('sparks');
+        tell('cometSparks', 4, got ? ' +2 💎' : '');
+        if (got) prize(2);
+      }
+    } else if (e.kind === 'gem') {
+      s.inv.ice += 1;
+      this.hud.inventory(s, 'ice');
+      sfx.pickup();
+    } else if (e.kind === 'round') {
+      if (e.whole) {
+        const got = first('round');
+        tell('cometRound', 6, got ? ' +2 💎' : '');
+        if (got) prize(2);
+        this.applyGear();
+      }
+    } else {
+      // out of the stream, and on under your own power, along with it for a start
+      const p = this.ship;
+      p.forward(p.vel).multiplyScalar(70);
+      p.controls.throttle = 0.5;
+      this.camLag.set(0, 0, 0);
+      this.prevVel.copy(p.vel);
+      sfx.whoosh();
+      this.hud.status(null);
+      this.hud.toast(`☄️ ${t('cometOut')}`, 2);
+    }
+  }
+
+  private camBack = 0;
+  private toldComet = false;
+  private toldFlare = 0;
+  private letGoHeld = false;
 
   private raceEvent(ev: ReturnType<Race['update']>): void {
     if (this.bumpCooldown > 0) this.bumpCooldown -= 1 / 60;
@@ -1825,6 +1975,13 @@ export class Game {
     else this.camQuat.slerp(p.quat, dampFactor(p.sliding ? 6 : 9, dt));
     const off = _v.copy(p.model.cameraOffset);
     off.z += p.boosting ? 2.5 : 0;
+    // in a comet's tail: from further back, to see the way through the ice, and the shadow with its edge
+    const comet = this.space.comet;
+    this.camBack += ((this.surface || !comet.riding ? 0 : comet.aboard ? 40 : 7) - this.camBack) * dampFactor(1.6, dt);
+    if (this.camBack > 0.01) {
+      off.z += this.camBack;
+      off.y += this.camBack * 0.12;
+    }
     off.applyQuaternion(this.camQuat);
     this.camera.position.copy(p.pos).add(off);
     _v3.subVectors(p.vel, this.prevVel).divideScalar(Math.max(dt, 1e-3));
@@ -3510,7 +3667,7 @@ export class Game {
     const sight: Sight = SIGHTS[i];
     if (sight === 'comet') {
       // the head and the first part of its tail
-      this.space.cometAt(this.time, out);
+      cometAt(this.space.comet.clock, out);
       return out.addScaledVector(_w.copy(out).normalize(), 380);
     }
     if (sight === 'stars') return out.copy(planetById('pebble').pos).addScaledVector(STARS_DIR, 6000);
@@ -3519,7 +3676,7 @@ export class Game {
 
   private sightSize(i: number): number {
     const sight: Sight = SIGHTS[i];
-    if (sight === 'comet') return 620;
+    if (sight === 'comet') return 700;
     if (sight === 'stars') return 1500;
     const p = planetById(sight);
     return p.radius * (sight === 'dune' ? 2.1 : 1.5);
@@ -3709,7 +3866,7 @@ export class Game {
       let tgt = `🎯 ${t(target.id)}`;
       if (this.mode === 'space') {
         const camUp = _v3.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
-        for (const p of PLANETS) {
+        if (!this.space.comet.riding) for (const p of PLANETS) {
           const d = ship.pos.distanceTo(p.pos) - p.radius;
           markers.push({
             // above the planet's disc rather than on top of it
@@ -3721,11 +3878,15 @@ export class Game {
           });
         }
         tgt += ` · ${((ship.pos.distanceTo(target.pos) - target.radius) / 1000).toFixed(1)} km`;
+        // the comet, when it comes by
+        const comet = this.space.comet;
+        const cd = comet.group.position.distanceTo(ship.pos);
+        if (!comet.riding && !this.race.running && cd < 3200) markers.push({ pos: comet.world(_v.set(0, 0, START), new THREE.Vector3()).addScaledVector(camUp, 90), label: `☄️ ${t('comet')}`, sub: `${(cd / 1000).toFixed(1)} km`, color: '#9ff6ff' });
         // the ring race: the next ring, or the start ring when you are near Pebble
         const r = this.race;
         const ring = r.rings[r.running ? r.next : 0];
         const d = ring.pos.distanceTo(ship.pos);
-        if (r.running || d < 1400 || questActive(s, 'b3')) {
+        if (!comet.riding && (r.running || d < 1400 || questActive(s, 'b3'))) {
           markers.push({ pos: ring.pos.clone().add(_v.set(0, RING_R + 8, 0)), label: r.running ? `${r.next + 1}/${r.count}` : `🏁 ${t('race')}`, sub: `${Math.round(d)} m`, color: '#ffd23f', target: r.running });
         }
       } else {
@@ -3764,6 +3925,12 @@ export class Game {
             ];
       if (this.mode === 'air') rows.push([k('L', 'X'), t('cLand')]);
       if (this.mode === 'space' && s.hyperdrive) rows.push([k('H', 'RB'), t('cHyper')]);
+      if (this.space.comet.riding) {
+        rows.length = 0;
+        rows.push([dev === 'gamepad' ? k('', 'RS') : k('↑↓←→', ''), t('cometSide')]);
+        if (!this.space.comet.aboard) rows.push([dev === 'gamepad' ? k('', 'LS ↕') : k('W', '') + k('S', ''), t('cometClimb')], [dev === 'gamepad' ? k('', 'A') : k('Shift', ''), t('cBoost')]);
+        rows.push([dev === 'gamepad' ? k('', 'LT') : k('Space', ''), t('cometLet')]);
+      }
       rows.push([k('J', 'View'), t('cLog')], [k('Esc', 'Start'), t('cPause')]);
       if (this.lander) {
         rows.length = 0;
@@ -3776,6 +3943,7 @@ export class Game {
       const autoHint = !this.autopilot && !this.autoLand && !this.race.running && elsewhere && (this.mode === 'air' || !s.visited.includes(s.target));
       if (this.lander) this.hud.prompt(this.lander.waiting ? `${dev === 'gamepad' ? k('', 'A') : k('Shift', '')}${t('perchUp')}` : null, true);
       else if (this.mode === 'air' && !this.autoLand && this.takeoff <= 0 && this.overPerch()) this.hud.prompt(`${k('L', 'X')}${t('perchLand')} 🛬`, true);
+      else if (this.space.comet.riding && this.mode === 'space') this.hud.prompt(null);
       else if (autoHint) this.hud.prompt(`${k('Z', 'B')}${t('autoTo', { p: t(s.target) })}`, true);
       else if (this.mode === 'space') this.hud.prompt(null);
       else if (this.surface?.trials.arches?.running) this.hud.prompt(null); // it would hide the next ring
@@ -4226,6 +4394,43 @@ export class Game {
         this.camQuat.copy(this.ship.quat);
         this.race.reset();
         return true;
+      },
+      comet: () => ({ ...this.space.comet.view(), done: [...this.state.comet], pos: this.space.comet.group.position.toArray() }),
+      /** Test setup: the comet's clock, and the ship in its tail, `z` metres behind the head. */
+      cometIn: (time: number, z: number) => {
+        if (this.mode !== 'space') return false;
+        const c = this.space.comet;
+        if (c.riding) c.release();
+        c.clock = time;
+        c.place();
+        c.world(_w.set(0, 0, z), this.ship.pos);
+        this.ship.placeAt(this.ship.pos, c.group.position.clone(), 60);
+        this.camQuat.copy(this.ship.quat);
+        this.autopilot = false;
+        this.toldComet = true;
+        this.race.reset();
+        c.catchShip(this.ship.pos, 10);
+        return c.riding;
+      },
+      cometAt: (time: number) => cometAt(time).toArray(),
+      cometClock: (time: number) => {
+        this.space.comet.clock = time;
+      },
+      /** Test setup: the ship somewhere in space, flying at a point. */
+      shipAt: (p: number[], to: number[], speed: number) => {
+        this.ship.placeAt(new THREE.Vector3().fromArray(p), new THREE.Vector3().fromArray(to), speed);
+        this.camQuat.copy(this.ship.quat);
+      },
+      /** Test setup: straight up to the calm behind the head. */
+      cometUp: () => {
+        const c = this.space.comet;
+        c.stun = 0;
+        c.at.set(0, 0, 100);
+        this.step(1 / 60, false);
+      },
+      cometMove: (x: number, y: number) => {
+        this.space.comet.at.x = x;
+        this.space.comet.at.y = y;
       },
       raceAuto: (on: boolean) => {
         this.raceAuto = on;

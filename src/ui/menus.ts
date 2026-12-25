@@ -69,6 +69,11 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
       for (const [k, w] of [['some', 'flockSome'], ['drive', 'flockDrive'], ['all', 'flockAll']]) html += `<div>${s.flock.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
       html += '</div>';
     }
+    if (s.comet.length) {
+      html += `<div class="qcard"><h3>☄️ ${t('cometTitle')}</h3>`;
+      for (const [k, w] of [['head', 'cometGotHead'], ['round', 'cometGotRound'], ['sparks', 'cometGotSparks']]) html += `<div>${s.comet.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
+      html += '</div>';
+    }
     if (s.deep.length) {
       html += `<div class="qcard"><h3>🫧 ${t('deepTitle')}</h3>`;
       for (const [k, w] of [['air', 'deepAir'], ['sky', 'deepSky'], ['one', 'deepOne']]) html += `<div>${s.deep.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;

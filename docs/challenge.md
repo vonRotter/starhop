@@ -145,6 +145,18 @@ of 675. In a separate probe, practised players who never used the weight got all
 players know the exact line of the way
 ahead, which a person has to read from the lights, so the practised numbers are likely too good.
 
+### The comet
+
+Space had the ring race and nothing else that asked anything. The comet asks for three things, one after another: to
+read a pattern and be in the right place when it arrives; to stay in a shadow that moves; and to choose, between two
+breaths of the sun, whether a spark is worth leaving the shadow for. Everything can be tried again at once, and the first
+patterns are plain.
+
+Simulated players (`tests/comet.mjs`): the practised went round the sun in 6 rides of 6, with 3 to 6 sparks and no
+knocks. Newcomers reached the head in 5 of 6 after 2 to 5 knocks, and went round the sun in 1 of 6 within 170 seconds. Without
+steering nobody gets up there (0 of 3). Boosting all the way cost a knock each time. The practised player finds the way
+through each pattern exactly, which a person has to see for themselves, so those numbers are likely too good.
+
 ### The mystery: the giant's song
 
 Four bells and three dark jewels stand before the sleeping giant on Frost. Each planet has a piece of

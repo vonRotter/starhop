@@ -82,6 +82,16 @@ louder you come, and they like company: go round to the far side of them and pus
 nearest one gets you about half. One that has run far is out of breath for a moment, so you can get round it, and one
 driven right out to the edge slips back past you. After 80 seconds the hill calls the rest home itself. With all ten home, flowers grow in its footsteps. You can ride on its back.
 
+**The comet.** A comet goes round the sun in just under three minutes, past Pebble, Bloom, and Frost, and you can fly with it
+(`src/game/comet.ts`). Fly into its tail (a marker shows where when it is near): the stream turns your nose to the head
+and carries you along, steering moves the ship sideways, and the throttle climbs. Ice comes down the tail in patterns
+with a way through; near the top, holes come in pairs. Being hit costs a stretch of the climb and nothing else. Flying in
+close to the head from the side does not help: you are swept down the tail first. Behind the head it is calm, and ice
+crystals drift by. Then it rounds the sun, which draws breath and blows, and only the head's shadow keeps the heat off,
+while the head swings wider and quicker. Sun sparks hang just outside the shadow between two breaths. Space (LT) lets go at any
+time. The log remembers the head, a whole trip round the sun, and five sparks on one trip; the last two give two crystals
+each, once, and going round the sun turns the ship's engines comet blue for good.
+
 **The giant's song.** A mystery across all four planets, told by places and never by a marker
 (`src/game/mystery.ts`). The log gets a notebook page once you have found something; it writes down
 only what you have seen, and gives a hint when you press for one. The answer differs from game to game.
@@ -231,6 +241,7 @@ ride round every planet by practised and newcomer riders (`PROBE=1 node tests/bo
 `tests/whale.mjs` rides the sky whale: when it comes and goes, boarding, staying on, its breath, and keeping out of the way.
 `tests/flock.mjs` herds the little ones: where the hill comes, how they run, riding it, and how going round them compares with chasing.
 `tests/deep.mjs` breaks the ice for the glimmer: where it goes, what a landing does, all three holes, and the leap.
+`tests/comet.mjs` flies with the comet: its way round, getting on, the ice, the sun, the calm, and letting go.
 `tests/serpent.mjs` rides the sand serpent's wave: when it comes, its way round, catching the wave, the leaps, and keeping out of the way.
 The challenge tests play with simulated players that see things late and make slips (`tests/kit.mjs`; the
 numbers are assumptions): `tests/creatures.mjs` (each creature's habit), `tests/trials.mjs` (each trial;
