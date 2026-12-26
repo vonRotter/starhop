@@ -55,17 +55,25 @@ along as a ghost, and each planet's first ride gives two crystals and a colour i
 
 **The sky whale.** Now and then a whale comes down out of Pebble's sky and drifts twice round the little planet
 (`src/game/whale.ts`). You hear it before you see it. It dips low in three places, where stardust lies on the ground:
-be there first, jump when it is low, and it carries you round the world for as long as you stay on. Its breath blows
-you up to the stardust that swings over its back. It comes about 75 s after you land and then every few minutes, keeps
-high during rides and trials, and nothing depends on it. The log remembers a ride, a whole round, and all the stardust;
+be there first, jump when it is low, and it carries you round the world for as long as you stay on. Its breath has a
+beat: three puffs while a ring of light closes round the hole, and it blows on the fourth. Stand there and it lifts you;
+jump right on the beat and it throws you half as high again. In the air a ring on its back shows where you will come
+down (gold on it, red past its side), and you can steer back from as far out as you dare. When all five pieces of
+stardust are caught a new swarm comes, higher and swinging wider, and the second piece in one flight counts two, the
+third three. Your best ride is remembered. Fall off, and a marker shows where it dips next, and when. It comes about 75 s
+after you land and then every few minutes, keeps high during rides and trials, and nothing depends on it. The log remembers a ride, a whole round, and all the stardust;
 the last two give two crystals each, once.
 
 **The sand serpent.** After a sandstorm on Dune a serpent comes up and swims twice round the planet just under the
 sand, with a wave of sand in front of it (`src/game/serpent.ts`). The wave is ground that moves: the board, your feet,
 the camera, and the drawn sand all ask the same function (`swell`). Be on the glide board and going when it reaches
-you, and it carries you, faster than you can push. Its lit feelers show where it turns. Three times on its way round it
-leaps right over you, and the wave is gone until it has dived: be heavy down the wave before the leap, and your speed
-takes you on to where the wave comes back. It comes after the first storm and then after every other one, no storm
+you, and it carries you, faster than you can push. Its lit feelers reach far over the sand and show where it turns. Three
+times on its way round it leaps right over you, and the wave is gone until it has dived: let the wave come up close behind
+you, be heavy down its steep front just before the leap, and your speed takes you on to where the wave comes back, along
+lights that lie on the sand all the way there. The first leap of a ride is short, the second long, and from the third on it
+leaps as far as it can and does not wait for you. A line in the middle of the screen says what to do in good time, with the
+key and a bar that runs out; if you lose the wave you are told why and how far it was, and next time pennants hang where
+your best ride ended. A marker shows how many seconds the wave is away. It comes after the first storm and then after every other one, no storm
 begins while it is up, and nothing depends on it. The log remembers a ride, a leap, and one wave all the way round;
 the last two give two crystals each, once.
 
@@ -85,10 +93,14 @@ driven right out to the edge slips back past you. After 80 seconds the hill call
 **The comet.** A comet goes round the sun in just under three minutes, past Pebble, Bloom, and Frost, and you can fly with it
 (`src/game/comet.ts`). Fly into its tail (a marker shows where when it is near): the stream turns your nose to the head
 and carries you along, steering moves the ship sideways, and the throttle climbs. Ice comes down the tail in patterns
-with a way through; near the top, holes come in pairs. Being hit costs a stretch of the climb and nothing else. Flying in
+with a way through; near the top, holes come in pairs. Up to a ring halfway a green ring shows the gap in each wall of
+ice, and once you are through the halfway ring no knock throws you below it, but from there the ice comes closer together and
+you find the gaps yourself. Being hit costs a stretch of the climb and nothing else. Flying in
 close to the head from the side does not help: you are swept down the tail first. Behind the head it is calm, and ice
 crystals drift by. Then it rounds the sun, which draws breath and blows, and only the head's shadow keeps the heat off,
-while the head swings wider and quicker. Sun sparks hang just outside the shadow between two breaths. Space (LT) lets go at any
+while the head swings wider and quicker. While it draws breath a ring stands where the shadow will be as it blows, and
+its first breath is a weak one that only pushes. Sun sparks hang just outside the shadow between two breaths, further on
+two at a time, one on either side; the most you have caught on one ride is remembered. Space (LT) lets go at any
 time. The log remembers the head, a whole trip round the sun, and five sparks on one trip; the last two give two crystals
 each, once, and going round the sun turns the ship's engines comet blue for good.
 
@@ -238,11 +250,11 @@ of star fruit, ice and crystals count whatever you carry, wherever you got it).
 `tests/interact.mjs` uses all four (keyboard and pad for the telescope).
 `tests/board.mjs` rides the glide board: finding it, what the hills give, spins, crashes, where it does not go, and a
 ride round every planet by practised and newcomer riders (`PROBE=1 node tests/board.mjs frost` prints the numbers for one).
-`tests/whale.mjs` rides the sky whale: when it comes and goes, boarding, staying on, its breath, and keeping out of the way.
+`tests/whale.mjs` rides the sky whale: when it comes and goes, boarding, staying on, the beat of its breath, flying and coming down, and keeping out of the way.
 `tests/flock.mjs` herds the little ones: where the hill comes, how they run, riding it, and how going round them compares with chasing.
 `tests/deep.mjs` breaks the ice for the glimmer: where it goes, what a landing does, all three holes, and the leap.
-`tests/comet.mjs` flies with the comet: its way round, getting on, the ice, the sun, the calm, and letting go.
-`tests/serpent.mjs` rides the sand serpent's wave: when it comes, its way round, catching the wave, the leaps, and keeping out of the way.
+`tests/comet.mjs` flies with the comet: its way round, getting on, the ice, the ring halfway, the sun, the calm, and letting go.
+`tests/serpent.mjs` rides the sand serpent's wave: when it comes, its way round, catching the wave, the leaps, what it tells you, and keeping out of the way.
 The challenge tests play with simulated players that see things late and make slips (`tests/kit.mjs`; the
 numbers are assumptions): `tests/creatures.mjs` (each creature's habit), `tests/trials.mjs` (each trial;
 `node tests/trials.mjs perch` runs one), `tests/mystery.mjs` (the whole song, wrong tries, hints, saves at each

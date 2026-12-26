@@ -124,38 +124,58 @@ goes on if you are back on the board within 8 s.
 ### The sky whale
 
 It asks you to notice where it is going, be there first, and jump in time. Standing on its back asks nothing. The
-stardust over it asks for more: stand on the blowhole when it bubbles, meet a star that swings out past the whale's
-side, and steer back before you come down. Falling off costs the ride and nothing else, and it dips again further on.
+stardust over it asks for more: its breath has a beat, three puffs and then the blow, and a jump on the fourth beat
+throws you much higher than standing there does. Then meet a star that swings out past the whale's side, take another
+in the same flight if you dare (the second counts two, the third three), and steer back before you come down. Falling
+off costs the ride and nothing else, and a marker shows where it dips next.
 
 Simulated players (`tests/whale.mjs`): on its back in 12 of 12 visits, practised and newcomer alike, with one or two
-jumps. Of the five stars, in one ride with no fall: practised players 4 or 5 (all five in 3 rides of 8), newcomers 3 to
-5 (all five in 2 of 8), and 5 and 6 of the 8 rides ended with a fall. In a first version the stars hung still, and
-everybody had all five in 17 seconds; that is why they swing.
+jumps. In rides of at most 150 seconds, 24 each, the practised brought home 19.0 stardust on average and fell off in 5;
+newcomers 11.1, and fell off in 9; newcomers who never tried for the beat 7.7, and fell off in 6. The first swarm alone
+does not tell them apart: played the plain way, both get 4 or 5 of its five stars. It takes the beat and the flights
+after it.
+
+It used to drop whoever flew more than 18 m up, or a little way out past its side, even right over its back: of 32 rides
+23 practised and 27 newcomer rides ended like that or with a real fall. Now it is a fall when you come down past its side.
 
 ### The sand serpent's wave
 
 It asks for three things, one after another. To be going already when the wave reaches you: somebody standing still is
 passed by. To read ahead: the serpent weaves, and its lights show the next bend. And to use the weight at the right
-moment: before a leap the wave rises, and only speed taken down its front carries you to where it comes back. The
-longer the ride, the faster it goes. Losing the wave costs nothing, and it comes round again within a minute.
+moment: before a leap the wave rises, and only speed taken down its steep front carries you to where it comes back, so
+let the wave come up close behind you first. The first leap of a ride is 34 m, the second 60, and from the third on 100.
+What to do is said on the screen a moment before it is time, and why you lost the wave when you did. Losing it costs
+nothing, and it comes round again within a minute.
 
-Simulated players (`tests/serpent.mjs`): over three runs the practised caught it in 18
-visits of 24 and rode it all the way round in 15; newcomers caught it in 5 of 8 every time and stayed on for about 90 m
-of 675. In a separate probe, practised players who never used the weight got all the way round in 0 of 8. The simulated
-players know the exact line of the way
-ahead, which a person has to read from the lights, so the practised numbers are likely too good.
+Simulated players (`tests/serpent.mjs`), 32 visits each, before and after the signals and the growing leaps:
+
+| Player | Caught it | Metres on average | All the way round |
+| --- | --- | --- | --- |
+| Practised, before | 27 | 579 | 17 |
+| Practised, who lets the wave come close before a leap | 31 | 690 | 18 |
+| Practised, who rides as before | 30 | 382 | 1 |
+| Newcomer, before | 20 | 80 | 0 |
+| Newcomer, who does what the signals say three times out of four | 30 | 448 | 4 |
+| Newcomer, who heeds no signal | 23 | 88 | 0 |
+
+So what helps newcomers is the signals and not an easier serpent. How often real newcomers heed them is a guess. Whoever
+had learned the old serpent has something new to learn: the second leap is too long for the old way. The simulated
+players know the exact line of the way ahead, which a person has to read from the lights, so the numbers are likely
+too good.
 
 ### The comet
 
 Space had the ring race and nothing else that asked anything. The comet asks for three things, one after another: to
 read a pattern and be in the right place when it arrives; to stay in a shadow that moves; and to choose, between two
-breaths of the sun, whether a spark is worth leaving the shadow for. Everything can be tried again at once, and the first
-patterns are plain.
+breaths of the sun, whether a spark is worth leaving the shadow for. Everything can be tried again at once, and it is
+learned in steps: green rings show the gaps up to a ring halfway, that ring is kept once you have it, and the sun's first
+breath only pushes. Above the ring the ice comes closer together and nothing shows the gaps.
 
-Simulated players (`tests/comet.mjs`): the practised went round the sun in 6 rides of 6, with 3 to 6 sparks and no
-knocks. Newcomers reached the head in 5 of 6 after 2 to 5 knocks, and went round the sun in 1 of 6 within 170 seconds. Without
-steering nobody gets up there (0 of 3). Boosting all the way cost a knock each time. The practised player finds the way
-through each pattern exactly, which a person has to see for themselves, so those numbers are likely too good.
+Simulated players (`tests/comet.mjs`), 18 rides each: the practised went round the sun in 18, before and now, with 5 to 10
+sparks (4 to 6 before) and no knocks. Newcomers who go to the ring that shows where the shadow will be reached the head in
+18 (16 before) and went round the sun in 8 within 170 seconds (2 before). Without steering nobody gets up there (0 of 3).
+Boosting all the way cost a knock each time. The simulated players find the way through each pattern exactly, the newcomer
+later and less exactly, which a person has to see for themselves, so those numbers are likely too good.
 
 ### The mystery: the giant's song
 
