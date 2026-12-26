@@ -57,11 +57,13 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
     if (s.whale.length) {
       html += `<div class="qcard"><h3>🐋 ${t('whaleTitle')}</h3>`;
       for (const [k, w] of [['rode', 'whaleRode'], ['round', 'whaleTook'], ['dust', 'whaleGot']]) html += `<div>${s.whale.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
+      if (s.bests.whale) html += `<div>✨ ${t('whaleBest', { n: s.bests.whale })}</div>`;
       html += '</div>';
     }
     if (s.serpent.length) {
       html += `<div class="qcard"><h3>🐍 ${t('serpentTitle')}</h3>`;
       for (const [k, w] of [['rode', 'serpentRode'], ['leap', 'serpentLeapt'], ['whole', 'serpentTook']]) html += `<div>${s.serpent.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
+      if (s.bests.serpent) html += `<div>🚩 ${t('serpentFar', { n: s.bests.serpent })}</div>`;
       html += '</div>';
     }
     if (s.flock.length) {
@@ -72,6 +74,7 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
     if (s.comet.length) {
       html += `<div class="qcard"><h3>☄️ ${t('cometTitle')}</h3>`;
       for (const [k, w] of [['head', 'cometGotHead'], ['round', 'cometGotRound'], ['sparks', 'cometGotSparks']]) html += `<div>${s.comet.includes(k) ? `⭐ ${t(w)}` : '☆ ❔'}</div>`;
+      if (s.bests.comet) html += `<div>✨ ${t('cometMost', { n: s.bests.comet })}</div>`;
       html += '</div>';
     }
     if (s.deep.length) {

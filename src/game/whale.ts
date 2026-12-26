@@ -12,6 +12,11 @@ import type { Surface } from './surface';
 // back the blowhole is a second game: its breath throws you up to the stardust that trails over it,
 // and you steer yourself back down onto a moving back. Falling off costs nothing but the ride.
 //
+// The breath has a beat: puff, puff, puff, and it blows on the fourth, while a ring of light closes
+// round the hole. Whoever just stands there is lifted; whoever jumps on the beat is thrown half as
+// high again. When all the stardust is caught a new swarm comes, higher and swinging wider, and what is
+// caught in one flight counts for more each time: how much one ride can bring is up to you.
+//
 // The back you see is the back you stand on: one function (`backY`) makes both.
 
 /** Metres a second, drifting and skimming. */
@@ -34,13 +39,43 @@ const HOLE = new THREE.Vector3(0, 0, 5.2);
  * how many seconds a swing takes. Two are within a jump. Three can only be reached on its breath,
  * and swing out past its sides: you have to meet them, and still come down on its back.
  */
-export const DUST: readonly { x: number; y: number; z: number; swing: number; secs: number }[] = [
+export interface Star {
+  x: number;
+  y: number;
+  z: number;
+  swing: number;
+  secs: number;
+}
+export const DUST: readonly Star[] = [
   { x: -0.6, y: 4.2, z: -3.6, swing: 0, secs: 1 },
   { x: 1.2, y: 4.3, z: 1, swing: 0, secs: 1 },
   { x: 0, y: 7.6, z: -0.5, swing: 2.5, secs: 5.5 },
   { x: 0, y: 8.8, z: 8.6, swing: 2.8, secs: 6.5 },
   { x: 0, y: 10.3, z: 4.4, swing: 3.6, secs: 5 },
 ];
+/** The swarms after that: the upper ones hang where only a jump on the beat takes you. */
+const SWARMS: readonly (readonly Star[])[] = [
+  DUST,
+  [
+    { x: 0, y: 4.3, z: -2, swing: 2.4, secs: 5 },
+    { x: 0, y: 9.4, z: 0.5, swing: 3.4, secs: 5 },
+    { x: 0, y: 10.8, z: 7.4, swing: 3, secs: 5.8 },
+    { x: 0, y: 15.6, z: 3, swing: 3.4, secs: 6 },
+    { x: 0, y: 16.6, z: -1.5, swing: 3, secs: 5.2 },
+  ],
+  [
+    { x: 0, y: 10, z: 8, swing: 4.2, secs: 4.4 },
+    { x: 0, y: 11.8, z: -2.6, swing: 4.2, secs: 4.8 },
+    { x: 0, y: 15.4, z: 6.6, swing: 4.5, secs: 5 },
+    { x: 0, y: 16.2, z: 0, swing: 4.8, secs: 4.8 },
+    { x: 0, y: 17.2, z: 3.6, swing: 5, secs: 4.5 },
+  ],
+];
+/** Seconds from one puff to the next, and how far off the beat a jump may be. */
+const BEAT = 0.65;
+const ON_BEAT = 0.1;
+/** How fast the breath throws you up: standing there, and jumping on the beat. */
+export const LIFT = { stand: 17, beat: 21.5 };
 const CATCH = 1.25;
 
 const smooth = THREE.MathUtils.smoothstep;
@@ -61,8 +96,12 @@ export type WhaleEvent =
   | { kind: 'song'; dist: number }
   | { kind: 'dip'; dist: number }
   | { kind: 'breath'; dist: number }
-  | { kind: 'launch' }
-  | { kind: 'dust'; n: number; all: boolean };
+  /** One of the three puffs before it blows. */
+  | { kind: 'puff'; n: number; dist: number }
+  | { kind: 'launch'; beat: boolean }
+  /** Stardust: how much of this swarm, what this ride has brought, and how many in one flight; and a new swarm. */
+  | { kind: 'dust'; n: number; all: boolean; haul: number; flight: number }
+  | { kind: 'swarm' };
 
 export interface WhaleSees {
   foot: boolean;
@@ -71,6 +110,11 @@ export interface WhaleSees {
   aboard: boolean;
   /** A race or a trial is on: it keeps high, out of the way. */
   busy: boolean;
+  /** Standing, and whether jump was pressed just now. */
+  grounded: boolean;
+  jumped: boolean;
+  /** Above 1 for a player who wants more time. */
+  slow: number;
 }
 
 /** The lights along its sides (its own material: they brighten as it goes down for stardust). */
@@ -82,6 +126,7 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const ONE = new THREE.Vector3(1, 1, 1);
+const SEGS = 40;
 
 export class Whale {
   readonly group = new THREE.Group();
@@ -93,6 +138,13 @@ export class Whale {
   gone = 0;
   /** Stardust left over its back. */
   readonly dust: boolean[] = DUST.map(() => true);
+  /** Which swarm hangs over it, and how much stardust this ride has brought. */
+  swarm = 0;
+  haul = 0;
+  /** Caught since you last stood on its back: the second in one flight counts two, the third three. */
+  private flight = 0;
+  private fresh = 1;
+  private nextSwarm = 0;
   /** Where the stardust lies on the ground (metres along its way). */
   readonly dips: number[] = [];
   /** How far down it is for a dip: 0 high, 1 skimming. */
@@ -111,6 +163,9 @@ export class Whale {
   private pitch = 0;
   private wary = 0;
   private breath = 6;
+  /** Seconds to the blow when jump was pressed (negative: after it), and whether this breath has lifted somebody. */
+  private pressed = 99;
+  private blown = false;
   private sing = 3;
   private told = -1;
   readonly mat = new THREE.Matrix4();
@@ -134,6 +189,8 @@ export class Whale {
     this.cruise = this.spread(way.tops, 17, 9).map((h) => h + CLEAR + BELLY);
     this.skim = this.spread(way.tops, 7.5, 2.5).map((h) => h + 0.5 + BELLY);
     this.build();
+    this.beatRing = this.ring(0x9ff6ff);
+    this.landRing = this.ring(0xffe47a);
     this.group.visible = false;
     this.group.name = 'whale';
     surf.scene.add(this.group);
@@ -260,10 +317,13 @@ export class Whale {
     return this.surf.alt(_b.set(l.x, y, l.z).applyMatrix4(this.mat));
   }
 
-  /** p is still over it, so a jump from its back lands on it again. */
+  /**
+   * p goes along with it: on its back, or anywhere in the air about it. How far out you dare is your own
+   * affair: it is a fall when you come down past its side, not before.
+   */
   over(p: THREE.Vector3): boolean {
     const l = this.local(p, _a);
-    return this.group.visible && l.y > -1 && l.y < 18 && l.z > JOINT - 3 && l.z < NOSE + 2 && Math.abs(l.x) < WIDE + 2.5;
+    return this.group.visible && l.y > -1 && l.y < 40 && l.z > TAIL - 5 && l.z < NOSE + 6 && Math.abs(l.x) < WIDE + 7;
   }
 
   /** Somebody standing in its way is moved aside, gently, never through the ground. */
@@ -295,6 +355,7 @@ export class Whale {
     this.s = at;
     this.gone = 0;
     this.sky = 1;
+    this.startOver();
     this.dust.fill(true);
     this.told = -1;
     this.breath = 6;
@@ -302,6 +363,34 @@ export class Whale {
     this.alt = this.read(this.cruise, at) + 90;
     this.pose(0);
     this.moved.identity();
+  }
+
+  /** A ride is over: the count starts from nothing, and so do the swarms. */
+  startOver(): void {
+    this.haul = 0;
+    this.nextSwarm = 0;
+    if (this.swarm === 0) return;
+    this.swarm = 0;
+    this.fresh = 0;
+    this.dust.fill(true);
+  }
+
+  /** The stardust on the ground it is going down for next: where, and in how many seconds. */
+  nextDip(): { d: THREE.Vector3; secs: number } | null {
+    if (this.state !== 'here') return null;
+    let best: { d: THREE.Vector3; secs: number } | null = null;
+    for (const p of this.patches) {
+      const ahead = (((p.at - this.s) % this.round) + this.round) % this.round;
+      if (!best || ahead / FAST < best.secs) best = { d: p.d, secs: ahead / FAST };
+    }
+    return best;
+  }
+
+  /** For somebody on the hole: how much of the count to the blow is left (1 to 0), or null. */
+  countdown(p: THREE.Vector3): number | null {
+    const l = this.local(p, _a);
+    if (Math.hypot(l.x - HOLE.x, l.z - HOLE.z) > 1.5 || this.breath > BEAT * 3 || this.breath < -ON_BEAT) return null;
+    return Math.max(0, this.breath / (BEAT * 3));
   }
 
   /** How far it is along its way from being right over p's side of the planet. */
@@ -365,8 +454,17 @@ export class Whale {
       this.sing = 13 + Math.random() * 6;
       evs.push({ kind: 'song', dist });
     }
-    this.breathe(dt, time, see, dist, evs);
+    this.breathe(dt, see, dist, evs);
+    if (see.grounded) this.flight = 0;
     if (see.aboard) this.gather(see, evs);
+    if (this.nextSwarm > 0 && (this.nextSwarm -= dt) <= 0) {
+      this.swarm++;
+      this.fresh = 0;
+      this.dust.fill(true);
+      evs.push({ kind: 'swarm' });
+    }
+    this.fresh = Math.min(1, this.fresh + dt / 1.4);
+    this.under(see);
     return evs;
   }
 
@@ -403,40 +501,66 @@ export class Whale {
     lights!.emissive.setHex(0x8ff5ff).multiplyScalar(k);
     this.motes.forEach((m, i) => {
       m.visible = this.dust[i];
-      const q = DUST[i];
-      m.position.set(q.x + Math.sin((time / q.secs) * Math.PI * 2 + i * 2) * q.swing, q.y + Math.sin(time * 1.6 + i * 1.9) * 0.18, q.z);
+      const q = this.star(i);
+      // (a new swarm rises out of the hole)
+      const f = 1 - (1 - this.fresh) ** 3;
+      m.position.set(lerp(HOLE.x, q.x + Math.sin((time / q.secs) * Math.PI * 2 + i * 2) * q.swing, f), lerp(1, q.y + Math.sin(time * 1.6 + i * 1.9) * 0.18, f), lerp(HOLE.z, q.z, f));
       m.rotation.y = time * 1.2 + i;
     });
     void dt;
   }
 
-  /** It breathes out through the hole in its back: bubbles first, then the blow. */
-  private breathe(dt: number, time: number, see: WhaleSees, dist: number, evs: WhaleEvent[]): void {
-    this.breath -= dt;
+  /** Star i of the swarm there is now. After the last swarm they only get quicker. */
+  private star(i: number): Star {
+    const q = SWARMS[Math.min(this.swarm, SWARMS.length - 1)][i];
+    const more = Math.max(0, this.swarm - SWARMS.length + 1);
+    return more ? { ...q, secs: q.secs * Math.max(0.6, 0.88 ** more) } : q;
+  }
+
+  /** It breathes out through the hole in its back: three puffs on the beat, and on the fourth it blows. */
+  private breathe(dt: number, see: WhaleSees, dist: number, evs: WhaleEvent[]): void {
+    const was = this.breath;
+    // (in seconds of its own: they last longer for a player who wants more time)
+    this.breath -= dt / see.slow;
+    const b = this.breath;
     const fx = this.surf.fx;
     const hole = _p.set(HOLE.x, backY(HOLE.x, HOLE.z) + 0.1, HOLE.z).applyMatrix4(this.mat);
-    if (this.breath > 1.3) return;
-    if (this.breath > 0) {
-      if (Math.random() < dt * 22) fx.emit(hole, _a.set((Math.random() - 0.5) * 1.6, 1.6, (Math.random() - 0.5) * 1.6), 0xbff8ff, 0.7, 0.8, { grow: 0.6 });
-      return;
-    }
-    if (this.breath > -0.9) {
-      if (this.breath + dt > 0) evs.push({ kind: 'breath', dist });
+    const l = this.local(see.pos, _b);
+    const near = see.aboard && Math.hypot(l.x - HOLE.x, l.z - HOLE.z) < 1.5;
+    const up = l.y - backY(l.x, l.z);
+    if (see.jumped && near) this.pressed = b;
+    this.closing(b);
+    if (b > BEAT * 3) return;
+    for (let n = 3; n >= 1; n--)
+      if (was > BEAT * n && b <= BEAT * n) {
+        evs.push({ kind: 'puff', n: 4 - n, dist });
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * 6.283;
+          fx.emit(hole, _a.set(Math.cos(a) * 1.4, 1.6 + (3 - n) * 1.1, Math.sin(a) * 1.4), 0xdffaff, 0.8 + (3 - n) * 0.25, 0.7, { grow: 1, drag: 1.6 });
+        }
+      }
+    if (b > 0) return;
+    if (b > -0.9) {
+      if (was > 0) evs.push({ kind: 'breath', dist });
       for (let i = 0; i < 4; i++) fx.emit(hole, _a.set((Math.random() - 0.5) * 2.4, 11 + Math.random() * 6, (Math.random() - 0.5) * 2.4), i % 2 ? 0xffffff : 0x9ff0ff, 1.5, 1.3, { g: 8, grow: 1.4, drag: 0.5 });
-      if (see.aboard && this.breath > -0.6) {
-        const l = this.local(see.pos, _b);
-        if (Math.hypot(l.x - HOLE.x, l.z - HOLE.z) < 1.5 && l.y - backY(l.x, l.z) < 0.7) {
+      if (near && !this.blown && b > -0.6 && up < 2.4) {
+        // on the beat, just before it or just after it; or lifted where you stand
+        const beat = Math.abs(this.pressed) <= ON_BEAT;
+        if (beat || b < -ON_BEAT) {
+          this.blown = true;
           this.breath = -0.6;
-          evs.push({ kind: 'launch' });
+          evs.push({ kind: 'launch', beat });
         }
       }
       return;
     }
     this.breath = 5.2;
-    void time;
+    this.pressed = 99;
+    this.blown = false;
   }
 
   private gather(see: WhaleSees, evs: WhaleEvent[]): void {
+    if (this.fresh < 1) return; // (not while a new swarm rises past you)
     const l = this.local(see.pos, _b);
     this.motes.forEach((m, i) => {
       if (!this.dust[i] || Math.hypot(l.x - m.position.x, l.y + 1 - m.position.y, l.z - m.position.z) > CATCH) return;
@@ -445,8 +569,79 @@ export class Whale {
       _p.copy(m.position).applyMatrix4(this.mat);
       for (let k = 0; k < 16; k++) this.surf.fx.emit(_p, _a.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6), k % 2 ? 0xffe47a : 0xffffff, 0.8, 0.9, { drag: 1.5 });
       const n = this.dust.filter((x) => !x).length;
-      evs.push({ kind: 'dust', n, all: n === DUST.length });
+      const all = n === DUST.length;
+      this.haul += ++this.flight;
+      if (all) this.nextSwarm = 2.6;
+      evs.push({ kind: 'dust', n, all, haul: this.haul, flight: this.flight });
     });
+  }
+
+  // ------------------------------------------------------------------ rings of light on its back
+
+  private readonly beatRing: THREE.Mesh;
+  private readonly landRing: THREE.Mesh;
+
+  private ring(color: number): THREE.Mesh {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEGS + 1) * 6), 3));
+    const idx: number[] = [];
+    for (let i = 0; i < SEGS; i++) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    m.frustumCulled = false;
+    m.visible = false;
+    m.renderOrder = 2;
+    this.group.add(m);
+    return m;
+  }
+
+  /** Lays a ring on its back round (x, z): it follows the round of the back. */
+  private lay(m: THREE.Mesh, x: number, z: number, r: number, wide: number, color: number, alpha: number): void {
+    m.visible = alpha > 0.01;
+    if (!m.visible) return;
+    const p = m.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i <= SEGS; i++) {
+      const a = (i / SEGS) * Math.PI * 2;
+      for (let k = 0; k < 2; k++) {
+        const q = r + (k ? wide : 0);
+        const px = x + Math.cos(a) * q;
+        const pz = z + Math.sin(a) * q;
+        p.setXYZ(i * 2 + k, px, backY(px, pz) + 0.1, pz);
+      }
+    }
+    p.needsUpdate = true;
+    const mat = m.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(color);
+    mat.opacity = alpha;
+  }
+
+  /** The ring that closes round the hole: when it is shut, it blows. */
+  private closing(b: number): void {
+    const k = b / (BEAT * 3);
+    if (k > 1.15 || b < -0.35) {
+      this.beatRing.visible = false;
+      return;
+    }
+    const now = Math.abs(b) <= ON_BEAT;
+    // it goes in steps, one to each puff
+    const step = Math.ceil(Math.max(0, k) * 3) - Math.max(0, k) * 3;
+    const r = 0.78 + Math.max(0, k) * 1.75;
+    this.lay(this.beatRing, HOLE.x, HOLE.z, r, now ? 0.5 : 0.16 + 0.2 * (1 - step), now ? 0xffe14d : 0xd8fbff, b < 0 ? 0.95 * (1 + b / 0.35) : Math.min(1, (1.15 - k) * 6) * 0.9);
+  }
+
+  /** Where you will come down, while you are in the air over it: gold on its back, red past the edge. */
+  private under(see: WhaleSees): void {
+    if (!see.aboard || see.grounded) {
+      this.landRing.visible = false;
+      return;
+    }
+    const l = this.local(see.pos, _b);
+    const z = THREE.MathUtils.clamp(l.z, JOINT + 0.9, 8.3);
+    const w = halfWidth(z) * 0.86;
+    const x = THREE.MathUtils.clamp(l.x, -w, w);
+    const safe = Math.abs(x - l.x) < 0.05 && Math.abs(z - l.z) < 0.05;
+    const up = Math.min(1, Math.max(0, l.y - backY(x, z)) / 9);
+    this.lay(this.landRing, x, z, 0.55 + up * 0.5, 0.2, safe ? 0xffe14d : 0xff4f5e, 0.9);
   }
 
   /** The stardust on the ground: it twinkles, and streams up into the whale as it passes. */
@@ -647,6 +842,6 @@ export class Whale {
 
   /** Tests. */
   view(): Record<string, unknown> {
-    return { state: this.state, wait: this.wait, s: this.s, gone: this.gone, low: this.low, round: this.round, dips: this.dips, alt: this.alt, breath: this.breath, dust: [...this.dust], stars: this.motes.map((m) => m.position.toArray()), visible: this.group.visible, pos: this.group.position.toArray(), speed: this.speed };
+    return { state: this.state, wait: this.wait, s: this.s, gone: this.gone, low: this.low, round: this.round, dips: this.dips, alt: this.alt, breath: this.breath, swarm: this.swarm, haul: this.haul, dust: [...this.dust], stars: this.motes.map((m) => m.position.toArray()), visible: this.group.visible, pos: this.group.position.toArray(), speed: this.speed };
   }
 }

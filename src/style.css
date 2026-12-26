@@ -74,6 +74,19 @@ html, body {
 }
 .key.pad { border-radius: 99px; }
 .key.pad.A { background: #3ddc97; } .key.pad.B { background: #ff5d73; } .key.pad.X { background: #4cc9f0; } .key.pad.Y { background: #ffc93c; color: var(--ink); }
+/* what to do right now, in the middle of a ride: a key, a word, and a bar that runs out with the time there is */
+#cue {
+  position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); display: none; overflow: hidden;
+  font-size: 28px; font-weight: 700; white-space: nowrap; color: var(--ink); background: rgba(255, 255, 255, 0.94);
+  border-radius: 22px; padding: 8px 24px 15px; box-shadow: 0 4px 0 rgba(43, 35, 64, 0.28);
+}
+#cue.on { display: block; }
+/* (above whatever bar or panel is down there) */
+#flight.on ~ #cue { bottom: 128px; }
+#air.on ~ #cue { bottom: 164px; }
+#cue.go { background: var(--sun); }
+#cue.warn { background: var(--coral); color: #fff; }
+#cue i { position: absolute; left: 0; bottom: 0; height: 7px; background: var(--ink); opacity: 0.55; }
 #toast {
   position: absolute; left: 50%; top: 22%; transform: translateX(-50%); text-align: center;
   font-size: 30px; font-weight: 700; color: #fff; -webkit-text-stroke: 1px rgba(43, 35, 64, 0.4);

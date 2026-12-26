@@ -140,8 +140,12 @@ r = await page.evaluate(() => {
 check(r.up < 0.05, 'the sand stays calm where the ship stands', `${r.up.toFixed(2)} m`);
 
 step('riding the wave');
-/** Waits on its way, sets off as it comes, and follows the lights; goes heavy before a leap if they know how. */
-const surf = ({ kind, heavy, seed }) => {
+/**
+ * Waits on its way, sets off as it comes, and follows the lights. `heavy`: knows about the weight before a leap;
+ * `back`: and lets the wave come up to about that many metres behind first. `reads`: knows nothing, but does what
+ * the game says (`advice`) once they have seen it. Neither: a newcomer who heeds nothing.
+ */
+const surf = ({ kind, heavy, seed, reads = false, back = 0 }) => {
   const s = window.__sh;
   window.__seed(seed);
   let z = seed * 7919;
@@ -162,22 +166,31 @@ const surf = ({ kind, heavy, seed }) => {
   let n = 0;
   let secs = 0;
   let air = 1;
+  let deaf = false;
+  let call = null;
+  let close = 0;
   window.__human(
     kind,
     110,
     () => {
       const v = s.serpent();
-      return { v, to: s.serpentWay(v.s + Math.max(v.at.z, 4) + 9) };
+      return { v, to: s.serpentWay(v.s + (reads ? Math.min(36, Math.max(v.at.z, 4) + 20) : Math.max(v.at.z, 4) + (back ? 13 : 9))) };
     },
     (o, me, now) => {
       if (!s.board().on) return { board: n++ % 2 === 0 };
       const { v } = o;
+      // somebody who goes by what the game says does it when they have seen it; one leap in four they do not catch it.
+      // (practised: they know the leap themselves, let the wave come up close behind them first, about as close as they mean to)
+      const say = reads ? v.advice?.kind : null;
+      const near = v.x !== null && v.x > -40 && v.x < 0;
+      if (near && call !== 'near') (deaf = window.__rnd() < 0.25), (close = back + (window.__rnd() * 2 - 1) * 3);
+      call = near ? 'near' : null;
       if (now > next) (next = now + 2), (aim = window.__aim(kind, [0, 0, 0]));
-      if (!on && v.at.z > 24 + off) return {};
+      if (!on && (reads ? v.advice?.kind !== 'go' && v.at.z > 24 + off : v.at.z > 24 + off)) return {};
       const bear = s.bearing(o.to.map((x, i) => x + aim[i]));
       const far = kind === 'newcomer' ? 17 : 13;
       const leap = v.x !== null && v.x > -14 && v.x < 70;
-      return { mx: Math.max(-1, Math.min(1, -bear * 1.6)), my: leap || !on ? 1 : v.at.z > far + 6 ? -1 : v.at.z > far ? 0 : 1, tuck: heavy && v.x !== null && v.x > -14 && v.x < 2 };
+      return { mx: Math.max(-1, Math.min(1, -bear * 1.6)), my: reads && on && !deaf && (say === 'close' || say === 'brake') ? -1 : back && on && v.x !== null && v.x > -40 && v.x < -18 ? (v.at.z > close ? -1 : v.at.z > close - 2 ? 0 : 1) : back && on && v.x !== null && v.x > 2 && v.at.z > 26 ? -1 : leap || !on ? 1 : v.at.z > far + 6 ? -1 : v.at.z > far ? 0 : 1, tuck: reads ? say === 'heavy' && !deaf : heavy && v.x !== null && v.x > (back ? -20 : -14) && v.x < 2 };
     },
     () => {
       const v = s.serpent();
@@ -192,22 +205,89 @@ const surf = ({ kind, heavy, seed }) => {
   return { on, m: v.carried, share: v.carried / v.round, under: v.under, lap: s.board().lap.running, knocks: s.me().knocks - knocks, air };
 };
 const rides = {};
-for (const [kind, heavy, tries] of [['practised', true, 8], ['newcomer', false, 8]]) {
+for (const [name, a, tries] of [
+  ['practised', { kind: 'practised', heavy: true, back: 7 }, 8],
+  ['newcomer', { kind: 'newcomer', reads: true }, 8],
+  ['heedless', { kind: 'newcomer' }, 8],
+]) {
   const got = [];
-  for (let i = 0; i < tries; i++) got.push(await page.evaluate(surf, { kind, heavy, seed: 3 + i * 7 }));
-  rides[kind] = got;
-  note(`${kind}: ${got.map((g) => (g.on ? `${g.m.toFixed(0)} m (${g.under})` : 'missed it')).join(', ')}`);
+  for (let i = 0; i < tries; i++) got.push(await page.evaluate(surf, { ...a, seed: 3 + i * 7 }));
+  rides[name] = got;
+  note(`${name}: ${got.map((g) => (g.on ? `${g.m.toFixed(0)} m (${g.under})` : 'missed it')).join(', ')}`);
 }
 const mean = (a) => a.reduce((n, g) => n + (g.on ? g.m : 0), 0) / a.length;
 check(rides.practised.filter((g) => g.on).length >= 5, 'practised players catch the wave', `${rides.practised.filter((g) => g.on).length} of 8`);
 check(rides.newcomer.filter((g) => g.on).length >= 4, 'newcomers catch it about every other time or better', `${rides.newcomer.filter((g) => g.on).length} of 8`);
 check(rides.practised.some((g) => g.share >= 1), 'practised players can ride it all the way round the world');
 check(rides.practised.some((g) => g.share < 1), 'but not every time');
-check(mean(rides.practised) > mean(rides.newcomer) * 2, 'practice takes you much further', `${mean(rides.practised).toFixed(0)} m and ${mean(rides.newcomer).toFixed(0)} m on average`);
+check(mean(rides.practised) > mean(rides.heedless) * 2, 'practice takes you much further than chance', `${mean(rides.practised).toFixed(0)} m and ${mean(rides.heedless).toFixed(0)} m on average`);
+check(mean(rides.newcomer) > mean(rides.heedless) * 2, 'and so does doing what the signals say, even late', `${mean(rides.newcomer).toFixed(0)} m`);
+check(rides.newcomer.filter((g) => g.under > 0).length >= 3, 'newcomers get through a leap', `${rides.newcomer.filter((g) => g.under > 0).length} of 8`);
+const whole = (a) => a.filter((g) => g.share >= 1).length;
+check(whole(rides.newcomer) < whole(rides.practised) && mean(rides.newcomer) < mean(rides.practised), 'but the practised still get further', `all the way round ${whole(rides.newcomer)} and ${whole(rides.practised)} of 8`);
 // (whoever missed the wave and rides through the gate does start the race, as they should)
 check(rides.practised.every((g) => (!g.on || !g.lap) && g.air > 0.05), 'coming through the first gate on the wave starts no race, and no ride ends for want of air', rides.practised.map((g) => `${g.on ? 'wave' : 'no wave'}${g.lap ? ', race' : ''}, air ${g.air.toFixed(2)}`).join('; '));
 r = await sh('serpent');
 check(['rode', 'leap', 'whole'].every((w) => r.done.includes(w)), 'the ride, the leap, and the whole way round are remembered', r.done.join(', '));
+
+step('what it tells you');
+r = await page.evaluate(() => {
+  const s = window.__sh;
+  const say = () => document.querySelector('#toast').textContent;
+  const cue = () => (document.querySelector('#cue').className ? document.querySelector('#cue').textContent : null);
+  s.set('serpent', []);
+  s.set('bests', { whale: 0, serpent: 9, comet: 0 });
+  // the leap with the longest quiet stretch before it
+  const all = s.serpent().leaps;
+  const before = all.map((q, i) => (i ? q - all[i - 1] : q + s.serpent().round - all[2]));
+  const which = before.indexOf(Math.max(...before));
+  const L = all[which];
+  const go = (back) => {
+    const v0 = s.serpent();
+    const at = L - 118;
+    s.bot(null);
+    if (s.board().on) (s.bot(() => ({ board: true })), s.sim(0.05), s.bot(null));
+    s.serpentCome(at - 90);
+    s.putAt(s.serpentWay(at));
+    s.lookAt(s.serpentWay(at + 8));
+    s.setAir(1);
+    let n = 0;
+    const kinds = [];
+    const cues = [];
+    let flag = null;
+    let first = null;
+    s.bot(() => {
+      if (!s.board().on) return s.serpent().at.z < 60 ? { board: n++ % 2 === 0 } : {};
+      const v = s.serpent();
+      if (!v.riding && v.at.z > 25) return {};
+      const x = v.x ?? -99;
+      const b = s.bearing(s.serpentWay(v.s + Math.max(v.at.z, 4) + 11));
+      return { mx: back === 'side' && v.riding ? 1 : Math.max(-1, Math.min(1, -b * 1.6)), my: back === 'slow' && v.riding ? -1 : x > -40 && x < -18 && v.at.z > 7 ? -1 : 1, tuck: back === 'well' && x > -20 && x < 2 };
+    });
+    let was = false;
+    s.sim(back === 'well' ? 20 : 25, () => {
+      const v = s.serpent();
+      // (what is on the screen is what it said a step ago)
+      if (v.advice && kinds[kinds.length - 1] === v.advice.kind && cues.length < kinds.length) cues.push([v.x === null ? null : Math.round(v.x), cue()]);
+      if (v.advice && kinds[kinds.length - 1] !== v.advice.kind) (cues.length < kinds.length && cues.push([null, null]), kinds.push(v.advice.kind));
+      if (v.riding && flag === null) (flag = v.flag - v.s), (first = v.long[which]);
+      if (was && !v.riding) return true;
+      was = v.riding;
+      return false;
+    });
+    s.sim(0.05);
+    return { kinds, cues, flag, first, toast: say(), best: s.serpent().best, v0: v0.round };
+  };
+  const out = { well: go('well'), slow: go('slow'), side: go('side') };
+  s.bot(null);
+  return out;
+});
+check(['wait', 'go', 'heavy', 'loose'].every((w, i, a) => r.well.kinds.indexOf(w) >= 0 && (i === 0 || r.well.kinds.indexOf(w) > r.well.kinds.indexOf(a[i - 1]))), 'it says to get ready, to go, to be heavy, and to let go, in that order', r.well.kinds.join(', '));
+check(r.well.cues.some((c) => c[1]?.includes('heavy')) && r.well.cues.find((c) => c[1]?.includes('heavy'))[0] < -10, 'and says so on the screen well before the leap', JSON.stringify(r.well.cues));
+check(Math.abs(r.well.flag - r.well.v0 * 0.09) < 3, 'pennants hang where the best ride ended', `${r.well.flag.toFixed(0)} m on`);
+check(/Stay in front/.test(r.slow.toast) && /Steer after the lights/.test(r.side.toast) && /\d+ %/.test(r.side.toast), 'whoever loses the wave is told why, and how far it was', `${r.slow.toast} | ${r.side.toast}`);
+check(r.slow.first === 34, 'and the first leap of a ride is a short one');
+await page.evaluate(() => (window.__sh.set('serpent', ['rode', 'leap', 'whole']), window.__sh.set('bests', { whale: 0, serpent: 100, comet: 0 })));
 
 step('when you are busy, and afterwards');
 r = await page.evaluate(() => {
@@ -238,8 +318,17 @@ check((await page.textContent('body')).includes('You rode one wave round the wor
 const old = await k.saved();
 delete old.serpent;
 delete old.whale;
+delete old.bests;
 await k.load(old);
 await k.play();
 await sh('visit', 'dune');
 check((await sh('serpent')).done.length === 0, 'a save from before the serpent still loads');
+await k.load({ ...old, serpent: ['rode', 'leap', 'whole'], whale: ['rode', 'dust'], comet: ['head', 'round', 'sparks'] });
+await k.play();
+await sh('visit', 'dune');
+r = await sh('serpent');
+check(r.best === 100 && r.done.length === 3, 'and whoever had ridden it all the way round before there was a best has it now', `${r.best} %`);
+await sh('save');
+const kept = await k.saved();
+check(kept.bests.whale === 5 && kept.bests.comet === 5 && kept.whale.length === 2 && kept.comet.length === 3, 'the same for the stardust and the sparks, and nothing they had done is lost', JSON.stringify(kept.bests));
 await k.done();

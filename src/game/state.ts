@@ -68,6 +68,8 @@ export interface GameState {
   rides: Record<string, number[]>;
   /** The sky whale (whale.ts): 'rode', 'round', and 'dust', each once done. */
   whale: string[];
+  /** The best single go at each event: stardust in one ride on the whale, the share of the way round on the serpent's wave, and sparks on one trip with the comet. */
+  bests: { whale: number; serpent: number; comet: number };
   /** The sand serpent (serpent.ts): 'rode', 'leap', and 'whole', each once done. */
   serpent: string[];
   /** The glimmer under the ice (deep.ts): 'air', 'sky', and 'one', each once done. */
@@ -116,6 +118,7 @@ export function newState(): GameState {
     laps: {},
     rides: {},
     whale: [],
+    bests: { whale: 0, serpent: 0, comet: 0 },
     serpent: [],
     deep: [],
     flock: [],
@@ -152,6 +155,8 @@ export function migrate(raw: Record<string, unknown>): GameState | null {
     trials: { ...(s.trials ?? {}) },
     laps: { ...(s.laps ?? {}) },
     rides: { ...(s.rides ?? {}) },
+    // (what older saves had done already counts as a best)
+    bests: { whale: s.whale?.includes('dust') ? 5 : 0, serpent: s.serpent?.includes('whole') ? 100 : 0, comet: s.comet?.includes('sparks') ? 5 : 0, ...(s.bests ?? {}) },
     song: { ...base.song, ...(s.song ?? {}) },
   } as GameState;
   // Finished before there was an ending: stays finished, with the lantern already lit.

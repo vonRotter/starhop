@@ -76,7 +76,8 @@ r = await page.evaluate(() => {
 check(!r.riding && r.out > 1.5, 'steering on out of the side takes you out', `${r.out.toFixed(1)} s`);
 
 step('playing it');
-const play = ({ kind, how, seed, at = 176, from = 1500, long = 120 }) => {
+// (`reads`: goes to the ring that shows where the shadow will be; it stands still, so seeing it late matters less)
+const play = ({ kind, how, seed, at = 176, from = 1500, long = 120, reads = false }) => {
   const s = window.__sh;
   window.__seed(seed);
   let z0 = seed * 7919;
@@ -139,6 +140,8 @@ const play = ({ kind, how, seed, at = 176, from = 1500, long = 120 }) => {
       const h = v.head;
       const vel = [h[0] - old[0], h[1] - old[1]];
       old = [h[0], h[1]];
+      // the ring that shows where the shadow will be stands still: seeing it late does not matter much
+      if (reads && v.target) return go([v.target[0] + aim[0], v.target[1] + aim[1]], me);
       const lead = kind === 'newcomer' ? 26 : 14;
       let to = [h[0] + vel[0] * lead + aim[0], h[1] + vel[1] * lead + aim[1]];
       if (how !== 'safe' && v.spark && v.flare.state === 'rest' && v.flare.t > (kind === 'newcomer' ? 1.2 : 0.6)) to = [v.spark[0] + vel[0] * lead + aim[0], v.spark[1] + vel[1] * lead + aim[1]];
@@ -162,8 +165,8 @@ const play = ({ kind, how, seed, at = 176, from = 1500, long = 120 }) => {
 };
 const got = {};
 for (const [name, a, tries] of [
-  ['practised', { kind: 'practised' }, 6],
-  ['newcomer', { kind: 'newcomer', at: 130, long: 170 }, 6],
+  ['practised', { kind: 'practised', reads: true }, 6],
+  ['newcomer', { kind: 'newcomer', reads: true, at: 130, long: 170 }, 8],
   ['nobody steering', { kind: 'practised', how: 'idle' }, 3],
   ['never easing off', { kind: 'practised', how: 'flat out' }, 4],
   ['boosting all the way', { kind: 'practised', how: 'boost' }, 4],
@@ -174,8 +177,9 @@ for (const [name, a, tries] of [
 }
 const n = (a, f) => got[a].filter(f).length;
 check(n('practised', (g) => g.round) >= 5, 'practised players go round the sun with it', `${n('practised', (g) => g.round)} of 6`);
-check(n('newcomer', (g) => g.head) >= 4, 'newcomers reach the head, after some knocks', `${n('newcomer', (g) => g.head)} of 6`);
-check(n('newcomer', (g) => g.hits + g.blown > 0) >= 4, 'and it is no walkover for them');
+check(n('newcomer', (g) => g.head) >= 6, 'newcomers reach the head, after some knocks', `${n('newcomer', (g) => g.head)} of 8`);
+check(n('newcomer', (g) => g.round) >= 1 && n('newcomer', (g) => g.round) < 8, 'and some of them go round the sun within three minutes, not all', `${n('newcomer', (g) => g.round)} of 8`);
+check(n('newcomer', (g) => g.hits + g.blown > 0) >= 6, 'and it is no walkover for them');
 check(n('nobody steering', (g) => g.head) === 0, 'nobody gets up there without steering');
 check(n('boosting all the way', (g) => g.hits > 0) >= 2, 'boosting up costs knocks');
 
@@ -189,6 +193,65 @@ r = await page.evaluate(() => {
   return { z: s.comet().at[2], done: s.comet().done };
 });
 check(r.z > 900 && r.done.length === 0, 'flying in right behind the head, you are swept down the tail first', `${Math.round(r.z)} m`);
+
+step('learning it in steps');
+r = await page.evaluate(() => {
+  const s = window.__sh;
+  s.bot(() => ({}));
+  // hit by the ice above the ring halfway, and below it (nobody steers: sooner or later they meet some)
+  const fall = (z) => {
+    for (let i = 0; i < 12; i++) {
+      s.cometIn(60, 1190);
+      s.sim(2);
+      s.cometUp(z);
+      let hit = false;
+      let most = 0;
+      s.sim(12, () => {
+        const v = s.comet();
+        if (v.stun > 1) hit = true;
+        if (hit) most = Math.max(most, v.at[2]);
+        return (hit && v.stun <= 0) || v.aboard;
+      });
+      if (hit) return most;
+    }
+    return null;
+  };
+  return { above: fall(640), below: fall(1050) };
+});
+check(r.above !== null && r.above <= 701 && r.below > 1000, 'once through the ring halfway, no knock throws you below it', `down to ${Math.round(r.above)} m, and from below it to ${Math.round(r.below)} m`);
+r = await page.evaluate(() => {
+  const s = window.__sh;
+  s.bot(() => ({}));
+  const up = () => (s.cometIn(200, 1300), s.cometUp());
+  up();
+  // out in the light for the first breath
+  s.sim(12, () => (s.cometMove(s.comet().head[0] + 40, s.comet().head[1]), s.comet().flare.state === 'blow'));
+  const weak = s.comet().weak;
+  s.sim(1.3);
+  const still = s.comet().aboard;
+  s.sim(12, () => (s.comet().aboard && s.cometMove(s.comet().head[0] + 40, s.comet().head[1]), !s.comet().aboard));
+  const second = s.comet().aboard;
+  // and in the ring, sitting still from the moment it shows
+  up();
+  let safe = 0;
+  let to = null;
+  let two = 0;
+  s.sim(40, () => {
+    const v = s.comet();
+    if (!v.aboard) return true;
+    if (v.target) (to ??= v.target);
+    else to = null;
+    const p = to ?? v.head;
+    s.cometMove(p[0], p[1]);
+    safe = v.met;
+    two = Math.max(two, v.sparks.length);
+    return v.met >= 5;
+  });
+  return { weak, still, second, safe, two };
+});
+check(r.weak && r.still && !r.second, 'the first breath of the sun only pushes, the next one throws you off', JSON.stringify(r));
+check(r.safe >= 4, 'whoever goes to the ring and stays there is in the shadow when it blows', `${r.safe} breaths`);
+check(r.two === 2, 'further on two sparks hang out in the light at a time');
 
 step('in the calm');
 const follow = (secs, out, stop) =>

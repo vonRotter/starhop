@@ -10,6 +10,12 @@ export const RES_ICON: Record<ResourceId, string> = { crystal: 'ðŸ’Ž', ice: 'ðŸ§
 export type Device = 'keyboard' | 'gamepad';
 
 /** A key cap for the keyboard, or a coloured face button for the gamepad. */
+export interface Cue {
+  html: string;
+  tone: 'say' | 'go' | 'warn';
+  left?: number;
+}
+
 export function keyCap(kb: string, pad: string, device: Device): string {
   if (device === 'gamepad') {
     const cls = ['A', 'B', 'X', 'Y'].includes(pad) ? `pad ${pad}` : 'pad';
@@ -122,6 +128,19 @@ export class Hud {
     el.classList.toggle('on', !!text);
     if (text && el.innerHTML !== text) el.innerHTML = text;
   }
+
+  /** What to do right now (null hides it): `tone` colours it, and `left` (1 to 0) is how much of the time for it remains. */
+  cue(c: Cue | null): void {
+    const el = $('cue');
+    el.className = c ? `on ${c.tone}` : '';
+    if (!c) return;
+    if (this.lastCue !== c.html) {
+      this.lastCue = c.html;
+      el.innerHTML = `${c.html}<i></i>`;
+    }
+    (el.lastElementChild as HTMLElement).style.width = `${Math.round(Math.max(0, Math.min(1, c.left ?? 0)) * 100)}%`;
+  }
+  private lastCue = '';
 
   /** A small status pill under the tracker (shelter, slippery ice). */
   status(text: string | null): void {

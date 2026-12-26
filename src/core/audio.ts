@@ -173,6 +173,11 @@ export const sfx = {
     tone(165, 0.7, 'sine', 0.06 + 0.14 * near, 110);
     tone(196, 0.9, 'sine', 0.06 + 0.14 * near, 160, 0.6);
   },
+  /** The three puffs before it blows: each a step higher, so the fourth beat can be felt coming. */
+  whalePuff: (n: number, near = 1) => {
+    noise(0.16, 0.05 + 0.13 * near, 700 + n * 260, 420);
+    tone([0, 220, 262, 330][n], 0.2, 'triangle', 0.05 + 0.15 * near);
+  },
   whaleBreath: (near = 1) => noise(1.1, 0.06 + 0.26 * near, 500, 1500),
   /** The sand serpent: sand rolling, its call before a leap, up out of the sand, and down into it. */
   serpentRoll: (near = 1) => noise(0.7, 0.02 + 0.13 * near, 260, 180),

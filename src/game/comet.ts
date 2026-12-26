@@ -8,6 +8,11 @@ import { faceted, glowTexture, mesh, sharedGeo, toon } from '../core/palette';
 // the throttle climbs. Ice comes down the tail in patterns with a way through. Behind the head it is
 // calm. Then the comet rounds the sun, and only the head's shadow keeps the heat off.
 //
+// It is learnt in steps. Up to a ring halfway a green ring shows the gap in each wall of ice; once you are
+// through the ring no knock throws you below it, and from there on you find the gaps yourself. While the
+// sun draws breath a ring stands where the shadow will be as it blows, and its first breath is a weak
+// one, which only pushes. Further on two sparks hang out in the light at a time, on either side.
+//
 // Everything here is told in the comet's own frame: x to the right, y up, z away from the sun, with
 // the head in the middle. The ship looks along -z.
 
@@ -24,12 +29,15 @@ const HOT = 2100;
 /** Steering in the stream (m/s), and how fast the ice comes down it. */
 const SIDE = 62;
 const ICE_V = 110;
-const EVERY = 3.2;
+/** Seconds between two walls of ice: further apart up to the ring halfway, closer above it. */
+const every = (z: number): number => (z > MID ? 4.1 : 3);
 /** From here up, holes come in pairs this far apart. */
 const HIGH = 1100;
 const PAIR = 145;
 /** Whoever flies in nearer the head than this is swept down to here first. */
 export const START = 1200;
+/** The ring halfway up: whoever has been through it is never thrown further down. */
+export const MID = 700;
 const FLARE = { rest: 4.2, warn: 2.6, blow: 1.1 };
 export const SPARKS = 5;
 
@@ -55,6 +63,16 @@ interface Wave {
   turn: number;
   spin: number;
   told: boolean;
+  /** The middle of the way through, as a part of the tail's width. */
+  gap: [number, number];
+}
+
+interface Spark {
+  a: number;
+  r: number;
+  spin: number;
+  side: number;
+  t: number;
 }
 
 export type CometEvent =
@@ -62,9 +80,13 @@ export type CometEvent =
   | { kind: 'hit' }
   | { kind: 'wave' }
   | { kind: 'head' }
-  | { kind: 'warn' }
-  | { kind: 'blow'; safe: boolean }
-  | { kind: 'off' }
+  /** Through the ring halfway. */
+  | { kind: 'mid' }
+  /** The sun draws breath (a weak one, the first time round), and blows. */
+  | { kind: 'warn'; weak: boolean }
+  | { kind: 'blow'; safe: boolean; weak: boolean }
+  /** Blown off: far out in the light, or only just off the shadow. */
+  | { kind: 'off'; far: boolean }
   | { kind: 'spark'; n: number }
   | { kind: 'gem' }
   | { kind: 'round'; whole: boolean; sparks: number }
@@ -87,6 +109,7 @@ const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _p = new THREE.Vector3();
+const _t = new THREE.Vector2();
 const MAX_ICE = 420;
 
 export class Comet {
@@ -118,7 +141,12 @@ export class Comet {
   private hot = false;
   private fromStart = false;
   private caught = 0;
-  private spark: { a: number; r: number; spin: number; side: number; t: number } | null = null;
+  private readonly sparkle: Spark[] = [];
+  /** Breaths of the sun on this trip (the first is weak), and how long the way round it takes. */
+  private breaths = 0;
+  private trip = 1;
+  /** Through the ring halfway on this climb. */
+  mid = false;
   /** How far the head has swung off the middle. */
   readonly head = new THREE.Vector2();
   private sway = 0;
@@ -133,8 +161,10 @@ export class Comet {
   private readonly raysMat: THREE.MeshBasicMaterial;
   private readonly rayAt: { a: number; r: number; z: number }[] = [];
   private readonly rings: THREE.Mesh[] = [];
-  private readonly sparkObj = new THREE.Group();
-  private readonly halo: THREE.Sprite;
+  private readonly sparkObjs: { g: THREE.Group; gem: THREE.Mesh; halo: THREE.Sprite }[] = [];
+  private readonly ringMid: THREE.Mesh;
+  private readonly goal: THREE.Mesh;
+  private readonly ways: THREE.Mesh[] = [];
   private readonly glow: THREE.Sprite;
 
   constructor() {
@@ -244,12 +274,32 @@ export class Comet {
       this.rings.push(ring);
       g.add(ring);
     }
-    const gem = mesh(sharedGeo('cometSpark', () => faceted(new THREE.OctahedronGeometry(3.4, 0))), toon(0xffd23f, { emissive: 0xa86a00 }));
-    const halo = (this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb040, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })));
-    halo.scale.setScalar(30);
-    this.sparkObj.add(gem, halo);
-    this.sparkObj.visible = false;
-    g.add(this.sparkObj);
+    for (let i = 0; i < 2; i++) {
+      const gem = mesh(sharedGeo('cometSpark', () => faceted(new THREE.OctahedronGeometry(3.4, 0))), toon(0xffd23f, { emissive: 0xa86a00 }));
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb040, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      halo.scale.setScalar(30);
+      const o = new THREE.Group();
+      o.add(gem, halo);
+      o.visible = false;
+      this.sparkObjs.push({ g: o, gem, halo });
+      g.add(o);
+    }
+    // where the shadow will be when the sun blows
+    this.goal = new THREE.Mesh(sharedGeo('cometGoal', () => new THREE.RingGeometry(SHADE - 3.2, SHADE, 56)), new THREE.MeshBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    this.goal.visible = false;
+    g.add(this.goal);
+    // the ring halfway up the tail
+    this.ringMid = new THREE.Mesh(sharedGeo('cometMid', () => new THREE.TorusGeometry(wide(MID) * 1.02, 1.5, 8, 72)), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, toneMapped: false }));
+    this.ringMid.position.z = MID;
+    this.ringMid.visible = false;
+    g.add(this.ringMid);
+    // a green ring in the gap of each wall of ice, on the lower half
+    for (let i = 0; i < 6; i++) {
+      const w = new THREE.Mesh(sharedGeo('cometWay', () => new THREE.RingGeometry(0.8, 1, 40)), new THREE.MeshBasicMaterial({ color: 0x3dff9e, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+      w.visible = false;
+      this.ways.push(w);
+      g.add(w);
+    }
   }
 
   private seed(i: number, z: number): void {
@@ -299,6 +349,7 @@ export class Comet {
     this.waves = [];
     this.shed = 0;
     this.gems = 3;
+    this.mid = false;
     this.forget();
     return true;
   }
@@ -310,7 +361,8 @@ export class Comet {
   private forget(): void {
     this.met = 0;
     this.caught = 0;
-    this.spark = null;
+    this.breaths = 0;
+    this.sparkle.length = 0;
     this.burnt = 0;
     this.fromStart = false;
   }
@@ -320,7 +372,7 @@ export class Comet {
     this.riding = this.aboard = false;
     this.cooldown = 4;
     this.waves = [];
-    this.spark = null;
+    this.sparkle.length = 0;
     this.flare = { state: 'rest', t: FLARE.rest };
   }
 
@@ -332,6 +384,27 @@ export class Comet {
   /** Whether the ship is in the head's shadow. */
   get shaded(): boolean {
     return Math.hypot(this.at.x - this.head.x, this.at.y - this.head.y) < SHADE;
+  }
+
+  /** How far round the sun this trip is (0 to 1), and whether the breath it draws now is the weak one. */
+  get round(): number {
+    return this.hot ? clamp(1 - this.left() / this.trip, 0, 1) : 0;
+  }
+  get weak(): boolean {
+    return this.breaths === 0;
+  }
+
+  /** Seconds till it is out of the heat again. */
+  private left(): number {
+    for (let t = 0; t < 120; t++) if (cometAt(this.clock + t, _p).lengthSq() > HOT * HOT) return t;
+    return 120;
+  }
+
+  /** Where the middle of the shadow will be halfway through the next blow (from the moment the sun draws breath), or null. */
+  get target(): THREE.Vector2 | null {
+    if (!this.aboard || !this.hot || this.flare.state === 'rest') return null;
+    const t = this.swayT + (this.flare.t + (this.flare.state === 'warn' ? FLARE.blow / 2 : -FLARE.blow / 2)) * (1 + Math.min(this.met, 6) * 0.05);
+    return _t.set(Math.sin(t * 0.93) * 40 * this.sway, Math.sin(t * 1.27 + 0.8) * 27 * this.sway);
   }
 
   /** Ice leaves the head: the three patterns take turns. High up the holes come in pairs, close together
@@ -363,7 +436,7 @@ export class Comet {
         }
         bits.push({ x, y, r: 0.075 + Math.random() * 0.03, gone: false });
       }
-    this.waves.push({ z, kind, bits, turn: kind === 'arms' ? a : 0, spin: kind === 'arms' ? (Math.random() < 0.5 ? -0.55 : 0.55) : 0, told: false });
+    this.waves.push({ z, kind, bits, turn: kind === 'arms' ? a : 0, spin: kind === 'arms' ? (Math.random() < 0.5 ? -0.55 : 0.55) : 0, told: false, gap: kind === 'arms' ? [Math.cos(Math.PI / 3) * 0.55, Math.sin(Math.PI / 3) * 0.55] : [gx, gy] });
   }
 
   /** One step in the stream. `slow` stretches everything that is timed. */
@@ -384,6 +457,15 @@ export class Comet {
     if (!stunned) v.z += (-climb - v.z) * dampFactor(this.aboard ? 4 : 2.5, dt);
     else v.z *= Math.exp(-1.1 * dt);
     p.addScaledVector(v, dt);
+    if (!this.mid && p.z < MID && !stunned) {
+      this.mid = true;
+      evs.push({ kind: 'mid' });
+    }
+    // (thrown back, but not below the ring; whoever lets themselves fall further may)
+    if (this.mid && p.z > MID && (stunned || this.safe > 0) && v.z > 0) {
+      p.z = MID;
+      v.z = 0;
+    }
 
     // -- the edge: it holds on softly, and lets go of a ship that keeps pushing
     const w = wide(p.z);
@@ -405,10 +487,10 @@ export class Comet {
     if (!this.aboard) {
       this.shed -= dt;
       if (this.shed <= 0) {
-        this.shed = EVERY;
+        this.shed = every(p.z);
         // they have been coming all along: some are already on their way when you get here
         if (!this.waves.length && p.z > 700) {
-          for (let z = p.z - 420; z > 150; z -= (ICE_V / slow) * EVERY) {
+          for (let z = p.z - 420; z > 150; z -= (ICE_V / slow) * every(z)) {
             this.shedWave(z, z < HIGH - 300 && z > 200);
           }
         } else if (p.z > 330) this.shedWave(HEAD_R, p.z < HIGH);
@@ -450,6 +532,8 @@ export class Comet {
     // -- behind the head
     if (!this.aboard && p.z < LEE && !stunned) {
       this.aboard = true;
+      this.breaths = 0;
+      this.trip = Math.max(1, this.left());
       this.fromStart = this.sunDist > HOT;
       this.hot = !this.fromStart;
       this.met = this.caught = 0;
@@ -473,7 +557,11 @@ export class Comet {
     const f = this.flare;
     const p = this.at;
     if (this.sunDist < HOT) {
-      if (!this.hot) this.spark = null;
+      if (!this.hot) {
+        this.sparkle.length = 0;
+        this.breaths = 0;
+        this.trip = Math.max(1, this.left());
+      }
       this.hot = true;
     } else if (this.hot) {
       // out on the other side
@@ -482,26 +570,26 @@ export class Comet {
       const whole = this.fromStart || this.met >= 4;
       if (this.met > 0) evs.push({ kind: 'round', whole, sparks: this.caught });
       this.met = this.caught = 0;
-      this.spark = null;
+      this.sparkle.length = 0;
       this.fromStart = true;
       this.flare = { state: 'rest', t: FLARE.rest };
       this.gemT = 5;
       return;
-    } else if (!this.spark && this.gems > 0) {
+    } else if (!this.sparkle.length && this.gems > 0) {
       // on the long way there: ice crystals drift by, just off the calm
       this.gemT -= dt;
       if (this.gemT <= 0) {
         this.gemT = 6;
-        this.hang(33 + Math.random() * 10, 0.9);
+        this.hang(33 + Math.random() * 10, 0.9, Math.random() < 0.5);
       }
     }
-    if (this.spark) {
-      this.spark.t += (this.spark.spin / slow) * dt;
-      this.spark.a = this.spark.side + Math.sin(this.spark.t) * 0.55;
-      const x = this.head.x + Math.cos(this.spark.a) * this.spark.r;
-      const y = this.head.y + Math.sin(this.spark.a) * this.spark.r;
+    for (const q of [...this.sparkle]) {
+      q.t += (q.spin / slow) * dt;
+      q.a = q.side + Math.sin(q.t) * 0.55;
+      const x = this.head.x + Math.cos(q.a) * q.r;
+      const y = this.head.y + Math.sin(q.a) * q.r;
       if (Math.hypot(p.x - x, p.y - y) < 8) {
-        this.spark = null;
+        this.sparkle.splice(this.sparkle.indexOf(q), 1);
         if (this.hot) evs.push({ kind: 'spark', n: ++this.caught });
         else {
           this.gems--;
@@ -515,40 +603,54 @@ export class Comet {
     if (f.t > 0) return;
     if (f.state === 'rest') {
       this.flare = { state: 'warn', t: FLARE.warn };
-      evs.push({ kind: 'warn' });
+      evs.push({ kind: 'warn', weak: this.weak });
     } else {
       this.flare = { state: 'blow', t: FLARE.blow };
       this.burnt = 0;
-      this.spark = null;
+      this.sparkle.length = 0;
     }
   }
 
   /** Something to fetch: to the left or the right of the shadow (where there is room to see it), bobbing. */
-  private hang(r: number, spin: number): void {
-    const side = Math.random() < 0.5 ? 0 : Math.PI;
+  private hang(r: number, spin: number, left: boolean): void {
+    const side = left ? 0 : Math.PI;
     const t = Math.random() * 6.283;
-    this.spark = { a: side + Math.sin(t) * 0.55, r, spin, side, t };
+    this.sparkle.push({ a: side + Math.sin(t) * 0.55, r, spin, side, t });
   }
 
   private blow(dt: number, slow: number, evs: CometEvent[]): void {
     this.flare.t -= dt;
     // a moment at the edge is forgiven
-    if (!this.shaded) this.burnt += dt / slow;
-    if (this.burnt > 0.25) {
+    const weak = this.weak;
+    if (!this.shaded) {
+      this.burnt += dt / slow;
+      // the first breath only pushes: now you know what it wants
+      if (weak) {
+        const d = Math.hypot(this.at.x - this.head.x, this.at.y - this.head.y) || 1;
+        this.v.x += ((this.at.x - this.head.x) / d) * 60 * dt;
+        this.v.y += ((this.at.y - this.head.y) / d) * 60 * dt;
+      }
+    }
+    if (!weak && this.burnt > 0.25) {
+      const far = Math.hypot(this.at.x - this.head.x, this.at.y - this.head.y) > SHADE + 11;
       this.aboard = false;
       this.forget();
       this.flare = { state: 'rest', t: FLARE.rest };
       this.knock(560, this.head.x, this.head.y);
       this.shed = 1.5;
-      evs.push({ kind: 'blow', safe: false }, { kind: 'off' });
+      evs.push({ kind: 'blow', safe: false, weak: false }, { kind: 'off', far });
       return;
     }
     if (this.flare.t > 0) return;
-    this.met++;
+    const safe = this.burnt <= 0.25;
+    this.breaths++;
+    if (safe) this.met++;
     this.flare = { state: 'rest', t: FLARE.rest - Math.min(this.met, 5) * 0.24 };
-    evs.push({ kind: 'blow', safe: true });
-    // a spark is left hanging just outside the shadow, till the next one
-    this.hang(34 + Math.min(this.met, 5) * 1.6, 0.9 + this.met * 0.14);
+    evs.push({ kind: 'blow', safe, weak });
+    // a spark is left hanging just outside the shadow, till the next one; later two, on either side
+    const left = Math.random() < 0.5;
+    this.hang(34 + Math.min(this.met, 5) * 1.6, 0.9 + this.met * 0.14, left);
+    if (this.met >= 3) this.hang(34 + Math.min(this.met, 5) * 1.6, 0.9 + this.met * 0.14, !left);
   }
 
   /** Thrown back down the tail, away from (x, y). */
@@ -570,7 +672,8 @@ export class Comet {
       this.head.multiplyScalar(Math.exp(-dt));
     }
     this.rock.children[0].rotation.z = Math.sin(time * 0.2) * 0.3;
-    this.cones[0].opacity = this.aboard ? 0.16 : this.riding ? 0.45 : 1;
+    // (not at all behind the head: the camera is right at its wall there, which would cut across the sky)
+    this.cones[0].opacity = this.aboard ? 0 : this.riding ? 0.45 : 1;
     this.cones[1].opacity = this.aboard ? 0 : this.riding ? 0.22 : 1;
     this.glow.scale.setScalar(this.aboard ? 110 : 260);
     // the dust streams down; near the ship when it is in there
@@ -610,7 +713,8 @@ export class Comet {
       const blow = f.state === 'blow';
       this.raysMat.opacity = blow ? 0.95 : 0.12 + 0.3 * (1 - f.t / FLARE.warn);
       this.raysMat.color.setHex(blow ? 0xffd070 : 0xff8a30);
-      const len = blow ? 150 : 26;
+      if (this.weak && blow) this.raysMat.opacity = 0.4;
+      const len = blow ? (this.weak ? 70 : 150) : 26;
       const fat = blow ? 1.5 : 0.7;
       this.rayAt.forEach((q, i) => {
         q.z += (blow ? 1500 : 240) * dt;
@@ -620,6 +724,37 @@ export class Comet {
       this.rays.instanceMatrix.needsUpdate = true;
     }
     for (const h of this.rings) h.visible = this.aboard;
+    // where to be when it blows: the ring fills in colour as the time runs out
+    const goal = this.target;
+    this.goal.visible = !!goal;
+    if (goal) {
+      const near = Math.hypot(this.at.x - goal.x, this.at.y - goal.y) < SHADE - 6;
+      const m = this.goal.material as THREE.MeshBasicMaterial;
+      m.color.setHex(near ? 0x4cfcd2 : 0xffe14d);
+      m.opacity = 0.55 + 0.35 * Math.sin(time * 12) ** 2;
+      this.goal.position.set(goal.x, goal.y, this.at.z - 2);
+    }
+    this.ringMid.visible = this.riding && !this.aboard;
+    if (this.ringMid.visible) {
+      const m = this.ringMid.material as THREE.MeshBasicMaterial;
+      m.color.setHex(this.mid ? 0x4cfcd2 : 0xffd23f);
+      m.opacity = this.mid ? 0.5 : 0.75 + 0.2 * Math.sin(time * 4);
+    }
+    // the way through the next walls of ice, up to the ring
+    let ways = 0;
+    if (this.riding && !this.aboard && !this.mid)
+      for (const q of this.waves) {
+        if (q.z > this.at.z - 2 || q.z < this.at.z - 760 || ways >= this.ways.length) continue;
+        const cs = Math.cos(q.turn);
+        const sn = Math.sin(q.turn);
+        const w = wide(q.z);
+        const [x, y] = q.gap;
+        const s = this.ways[ways++];
+        s.position.set((x * cs - y * sn) * w, (x * sn + y * cs) * w, q.z);
+        s.scale.setScalar(w * (0.27 + 0.02 * Math.sin(time * 6)));
+        (s.material as THREE.MeshBasicMaterial).opacity = 0.9 * clamp((this.at.z - q.z) / 60, 0, 1);
+      }
+    this.ways.forEach((s, i) => (s.visible = i < ways));
     if (this.aboard) {
       const m = this.rings[0].material as THREE.MeshBasicMaterial;
       const inn = this.shaded;
@@ -628,13 +763,15 @@ export class Comet {
       m.opacity = (hot ? 0.9 : 0.4) * (0.45 + 0.55 * beat);
       this.rings.forEach((h, i) => h.position.set(this.head.x, this.head.y, this.at.z - 3 - i * 15));
     }
-    this.sparkObj.visible = !!this.spark;
-    if (this.spark) {
-      this.sparkObj.position.set(this.head.x + Math.cos(this.spark.a) * this.spark.r, this.head.y + Math.sin(this.spark.a) * this.spark.r, this.at.z - 3);
-      this.sparkObj.rotation.z = time * 2;
-      (this.sparkObj.children[0] as THREE.Mesh).material = this.hot ? toon(0xffd23f, { emissive: 0xa86a00 }) : toon(0xc8f6ff, { emissive: 0x3c90b8 });
-      this.halo.material.color.setHex(this.hot ? 0xffb040 : 0x60c8ff);
-    }
+    this.sparkObjs.forEach((o, i) => {
+      const q = this.sparkle[i];
+      o.g.visible = !!q;
+      if (!q) return;
+      o.g.position.set(this.head.x + Math.cos(q.a) * q.r, this.head.y + Math.sin(q.a) * q.r, this.at.z - 3);
+      o.g.rotation.z = time * 2;
+      o.gem.material = this.hot ? toon(0xffd23f, { emissive: 0xa86a00 }) : toon(0xc8f6ff, { emissive: 0x3c90b8 });
+      o.halo.material.color.setHex(this.hot ? 0xffb040 : 0x60c8ff);
+    });
   }
 
   /** For the tests: what a player can see. */
@@ -651,7 +788,12 @@ export class Comet {
       flare: { ...this.flare },
       met: this.met,
       caught: this.caught,
-      spark: this.spark ? [this.head.x + Math.cos(this.spark.a) * this.spark.r, this.head.y + Math.sin(this.spark.a) * this.spark.r] : null,
+      sparks: this.sparkle.map((q) => [this.head.x + Math.cos(q.a) * q.r, this.head.y + Math.sin(q.a) * q.r]),
+      spark: this.sparkle.map((q) => [this.head.x + Math.cos(q.a) * q.r, this.head.y + Math.sin(q.a) * q.r]).sort((a, b) => Math.hypot(a[0] - this.at.x, a[1] - this.at.y) - Math.hypot(b[0] - this.at.x, b[1] - this.at.y))[0] ?? null,
+      target: this.target?.toArray() ?? null,
+      weak: this.weak,
+      mid: this.mid,
+      round: this.round,
       waves: this.waves.map((w) => ({
         z: w.z,
         kind: w.kind,

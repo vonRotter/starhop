@@ -217,17 +217,163 @@ const dust = ({ kind, seed }) => {
   const w = s.whale();
   return { t: w.aboard ? t : null, got: w.dust.filter((x) => !x).length, falls, blown, done: w.done };
 };
-for (const kind of ['practised', 'newcomer']) {
+// (a newcomer falls in about one ride of three: enough rides to see it)
+for (const [kind, tries] of [['practised', 8], ['newcomer', 16]]) {
   const got = [];
-  for (let i = 0; i < 8; i++) got.push(await page.evaluate(dust, { kind, seed: 11 + i * 5 }));
-  note(`${kind}: stardust caught in one ride ${got.map((g) => g.got).join(' ')} of 5; all of it ${got.filter((g) => g.t !== null).length} of 8 (${got.filter((g) => g.t).map((g) => `${g.t.toFixed(0)} s`).join(', ')}); fell off ${got.filter((g) => g.falls).length}`);
+  for (let i = 0; i < tries; i++) got.push(await page.evaluate(dust, { kind, seed: 11 + i * 5 }));
+  note(`${kind}: stardust caught in one ride ${got.map((g) => g.got).join(' ')} of 5; all of it ${got.filter((g) => g.t !== null).length} of ${tries} (${got.filter((g) => g.t).map((g) => `${g.t.toFixed(0)} s`).join(', ')}); fell off ${got.filter((g) => g.falls).length}`);
   // (a fall ends it here; in the game you can jump on again while the whale is still about)
   const mean = got.reduce((n, g) => n + g.got, 0) / got.length;
-  if (kind === 'practised') check(mean >= 4 && got.some((g) => g.t !== null), 'practised players catch most of the stardust without falling once, and sometimes all', mean.toFixed(1));
+  if (kind === 'practised') {
+    check(mean >= 4 && got.some((g) => g.t !== null), 'practised players catch most of the stardust without falling once, and sometimes all', mean.toFixed(1));
+    // (it used to drop whoever flew more than 18 m up, or a little way out past its side, right over its back or not: 23 rides of 32)
+    check(got.filter((g) => g.falls).length <= 3, 'and mostly stay on', `${got.filter((g) => g.falls).length} of 8 fell`);
+  }
   else check(got.every((g) => g.got >= 1) && got.some((g) => g.falls), 'newcomers catch some of it every time, and fall off now and then', mean.toFixed(1));
   check(got.some((g) => g.blown), `${kind}: its breath throws you up`);
 }
 check((await whale()).done.includes('dust'), 'catching all of it is remembered');
+
+step('the beat of the breath');
+/** On the hole, jumping `at` seconds before the blow (below 0: after it; null: not at all). How fast it throws you up. */
+const blow = (at) =>
+  page.evaluate((at) => {
+    const s = window.__sh;
+    s.bot(null);
+    s.whaleCome(200);
+    s.sim(12);
+    s.whalePut(0, 0.2, 5.2);
+    s.sim(0.4);
+    s.sim(8, () => s.whale().breath > 3);
+    s.bot(() => ({ jump: at !== null && s.whale().breath <= at + 1 / 60 }));
+    let top = 0;
+    s.sim(8, () => {
+      if (s.whale().breath > -0.9 && s.whale().breath < -0.5) top = Math.max(top, s.me().vy);
+      return top > 0 && s.whale().breath > 3;
+    });
+    s.bot(null);
+    return top;
+  }, at);
+r = { stand: await blow(null), on: await blow(0.03), late: await blow(-0.05), early: await blow(0.3) };
+check(r.on > 19 && r.late > 19, 'a jump on the fourth beat throws you much higher', `${r.on.toFixed(1)} and ${r.late.toFixed(1)} m/s`);
+check(r.stand > 14 && r.stand < 17.5 && r.early < 17.5, 'just standing there, or a jump well before it, does not', `${r.stand.toFixed(1)} and ${r.early.toFixed(1)} m/s`);
+r = await page.evaluate(() => {
+  const s = window.__sh;
+  s.whaleCome(200);
+  s.sim(12);
+  s.whalePut(0, 26, 0);
+  s.sim(0.2);
+  const high = s.whale().aboard;
+  s.whalePut(8, 9, 1);
+  s.sim(0.2);
+  const out = s.whale().aboard;
+  s.lookAt(s.whaleSpot(0, 0, 1));
+  s.bot(() => (Math.abs(s.whale().at[0]) > 1 ? { to: s.whaleSpot(0, 0, 1), run: true } : {}));
+  s.sim(3, () => s.me().onGround || !s.whale().aboard);
+  const back = s.whale().aboard && s.me().onGround;
+  s.whalePut(9, 1, 1);
+  s.bot(null);
+  s.sim(1.5);
+  return { high, out, back, down: s.whale().aboard };
+});
+check(r.high && r.out && r.back && !r.down, 'however high or far out you fly you can steer back; it is a fall when you come down past its side', JSON.stringify(r));
+/**
+ * Rides for as long as they stay on (at most `secs`): waits on the hole, jumps on the beat of the breath
+ * (as far off it as their hands are), goes for a star in the air, and steers back over the whale.
+ * `beat: false` is somebody who has not found out about the beat, and just stands there.
+ */
+const fly = ({ kind, seed, secs = 150, beat = true }) => {
+  const s = window.__sh;
+  window.__seed(seed);
+  s.bot(null);
+  s.whaleCome(200);
+  s.sim(12);
+  s.whalePut(0, 0.3, 3);
+  s.sim(0.5);
+  let up = false;
+  let was = false;
+  let miss = [0, 0];
+  let off = window.__off(kind);
+  let last = null;
+  let lifts = 0;
+  let high = 0;
+  let haul = 0;
+  let swarm = 0;
+  let vy0 = 0;
+  const t = window.__human(
+    kind,
+    secs,
+    () => ({ w: s.whale(), t: s.info().time ?? 0 }),
+    (o, me) => {
+      const w = s.whale();
+      if (!w.aboard) return {};
+      const at = w.at; // (where they themselves are they know)
+      if (me.vy > vy0 + 5) lifts++, (high += me.vy > 19 ? 1 : 0);
+      vy0 = me.vy;
+      const inAir = !me.onGround;
+      if (inAir && !up) miss = window.__aim(kind, [0, 0, 0]);
+      if (!inAir && up) off = window.__off(kind);
+      up = inAir;
+      const flying = inAir && me.alt > w.alt + 3;
+      if (!inAir || !flying) {
+        // to the hole; and up on the fourth beat, which the puffs before it let them foresee
+        const far = Math.hypot(at[0], at[2] - 5.2);
+        if (inAir) return {};
+        // while there is time before the next breath: what hangs low is had with a plain jump
+        const low = o.w.breath > 2.4 && o.w.stars.find((q, i) => o.w.dust[i] && q[1] < 5);
+        if (low) {
+          const near = Math.hypot(at[0] - low[0], at[2] - low[2]) < 0.8;
+          const press = near && !was;
+          was = near;
+          return near ? { jump: press } : { to: s.whaleSpot(low[0] + miss[0] * 0.4, 1, low[2] + miss[1] * 0.4) };
+        }
+        if (far > 0.6) return { to: s.whaleSpot(0, 1, 5.2) };
+        const j = beat && w.breath < 1.2 && w.breath + off < 1 / 60;
+        const press = j && !was;
+        was = j;
+        return { jump: press };
+      }
+      was = false;
+      // the star they go for: the nearest one they will still reach; aimed at where it will be, not where it is
+      const vel = o.w.stars.map((q, i) => (last && last.length === 5 ? (q[0] - last[i][0]) * 60 : 0));
+      last = o.w.stars.map((q) => [...q]);
+      const g = 15.2;
+      const top = at[1] + (me.vy > 0 ? (me.vy * me.vy) / (2 * g) : 0);
+      const stars = o.w.stars.map((q, i) => ({ q: [q[0] + Math.max(-6, Math.min(6, vel[i])) * (kind === 'practised' ? 0.35 : 0.2), q[1], q[2]], i })).filter((x) => o.w.dust[x.i] && x.q[1] - 1 < top + 0.9 && (me.vy > 0 || x.q[1] - 1 < at[1] + 0.6));
+      // time to think of the way down
+      const left = me.vy < 0 || kind === 'practised' ? (me.vy + Math.sqrt(Math.max(0, me.vy ** 2 + 2 * g * (at[1] - 1.2)))) / g : 9;
+      const home = kind === 'practised' ? left < Math.max(0, Math.abs(at[0]) - 1.5, at[2] - 7, -3.5 - at[2]) / 8 + 0.4 : me.vy < 0 && at[1] < 9;
+      if (!stars.length || home) return Math.hypot(at[0], at[2] - 3.5) > 0.7 ? { to: s.whaleSpot(miss[0], 1, 3.5 + miss[1]), run: true } : {};
+      const d = (x) => Math.hypot(x.q[0] - at[0], x.q[2] - at[2]) - x.q[1] * 0.25;
+      const n = stars.reduce((a, b) => (d(a) < d(b) ? a : b));
+      return Math.hypot(at[0] - n.q[0], at[2] - n.q[2]) > 0.4 ? { to: s.whaleSpot(n.q[0] + miss[0], 1, n.q[2] + miss[1]), run: true } : {};
+    },
+    () => {
+      const w = s.whale();
+      if (w.aboard) (haul = w.haul), (swarm = w.swarm);
+      return !w.aboard;
+    },
+  );
+  s.bot(null);
+  return { haul, swarm, fell: t !== null, secs: t ?? secs, lifts, high, best: s.whale().best };
+};
+const rides = {};
+for (const kind of ['practised', 'newcomer']) {
+  const got = [];
+  for (let i = 0; i < 14; i++) got.push(await page.evaluate(fly, { kind, seed: 11 + i * 5 }));
+  rides[kind] = got;
+  note(`${kind}: ${got.map((g) => `${g.haul} ✨${g.fell ? ` (fell after ${g.secs.toFixed(0)} s)` : ''}, on the beat ${g.high} times`).join('; ')}`);
+}
+const mean = (a) => a.reduce((n, g) => n + g.haul, 0) / a.length;
+const fell = (a) => a.filter((g) => g.fell).length;
+check(mean(rides.practised) > mean(rides.newcomer) * 1.25, 'practice brings home more stardust in one ride', `${mean(rides.practised).toFixed(1)} and ${mean(rides.newcomer).toFixed(1)}`);
+// (in 24 rides each 5 and 9 fell: too few to compare head by head here, but for what they bring home the risk is three times as big)
+const risk = (a) => (100 * fell(a)) / (mean(a) * a.length);
+check(risk(rides.practised) < risk(rides.newcomer) && fell(rides.practised) <= 7, 'and makes the same stardust less of a risk', `${fell(rides.practised)} and ${fell(rides.newcomer)} of 14 fell within 150 s: ${risk(rides.practised).toFixed(1)} and ${risk(rides.newcomer).toFixed(1)} falls for a hundred`);
+check(rides.newcomer.every((g) => g.secs > 15) && mean(rides.newcomer) >= 5, 'and a newcomer still has a good ride', rides.newcomer.map((g) => `${g.secs.toFixed(0)} s`).join(', '));
+check(rides.practised.some((g) => g.swarm >= 2), 'when all of it is caught a new swarm comes');
+r = await whale();
+check(r.best >= Math.max(...rides.practised.concat(rides.newcomer).filter((g) => g.fell).map((g) => g.haul)), 'the best ride is remembered', `${r.best}`);
 
 step('when you are busy, and with the board');
 r = await page.evaluate(() => {

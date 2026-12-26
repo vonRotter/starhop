@@ -12,14 +12,19 @@ import type { Surface } from './surface';
 // As with any wave you have to be moving when it reaches you. Then it is a matter of reading: the
 // serpent weaves, and its long feelers show which way it goes next. And three times on its way
 // round it leaps, right over your head: the wave is gone until it has dived again, and only the
-// speed you took down the wave carries you on to where it comes back.
+// speed you took down the wave carries you on to where it comes back. The first leap of a ride is
+// short, the next one longer, and from the third on it leaps as far as it can.
+//
+// It says what it is about to do in good time (`advice`), and lights lie on the sand all the way to
+// where the wave comes back. Whoever loses the wave is told why, and a pennant stands where the best
+// ride so far ended.
 //
 // `swell` is the wave: the board, the walker, the camera, and the drawn sand all ask it.
 
 /** Metres a second: alone (so it catches whoever sets off early), with a rider, and at the end of a whole ride. */
 const ALONE = 15.5;
 const SLOW = 13.5;
-const FAST = 17.5;
+const FAST = 20.5;
 const ROUNDS = 2;
 /** The wave: height, how far it reaches ahead and behind, and to the sides. */
 const HIGH = 3;
@@ -27,14 +32,27 @@ const AHEAD = 15;
 const BEHIND = 13;
 const FLAT = 4.5;
 const WIDE = 9.5;
-/** The leap: from where it leaves the sand to where it dives, how high, and how far to the side. */
-const LEAP = 46;
-const PEAK = 9;
+/** The leap: from where it leaves the sand to where it dives (the first of a ride, the second, and all after that), how high for its length, and how far to the side. */
+const LEAPS = [34, 60, 100];
+const LEAP = LEAPS[2];
+const peak = (len: number): number => 5.6 + len * 0.075;
 const ASIDE = 8.5;
-/** After the dive it goes slowly for this far, until the wave is back. */
+/** From the dive on, the wave is back after this far; it swims slower till then, so that you can catch up (the first time a good deal, from the third leap on not at all: it hurries). */
 const REST = 24;
+const WAITS = [0.74, 0.9, 1.15];
+/** How much faster it goes in the air. */
 const FASTER = 1.55;
-const SLOWER = 0.74;
+/** Its way is open and straight for this far where it leaps (metres): the longest leap, and most of the way to where the wave is back; the lights show the rest. */
+const STRAIGHT = 104;
+/** How far ahead of a leap to be heavy, and how far in front of the wave to get going (metres). */
+const HEAVY = 21;
+const CATCH = 31;
+/** Nearer the crest than this the wave is steep: from there the weight gives speed. How far off the leap may leave you. */
+const CLOSE = 9;
+const FAR = 48;
+/** The lights on the sand ahead of it: how many on each side, and how far they reach (far enough to turn in good time, even for somebody who needs a moment). */
+const LIGHTS = 17;
+const REACH = 38;
 /** The body: rings, and metres between them. */
 const RINGS = 32;
 const GAP = 1.05;
@@ -47,9 +65,23 @@ const clamp = THREE.MathUtils.clamp;
 
 export type SerpentEvent =
   | { kind: 'comes' | 'call' | 'rumble' | 'leap' | 'dive'; dist: number }
-  /** You: on the wave, through a leap (how many in a row), all the way, and lost it. */
-  | { kind: 'on' | 'whole' | 'lost' }
+  /** You: on the wave, and all the way round. */
+  | { kind: 'on' | 'whole' }
+  /** Lost it: why, and the share of the way round it had carried you. */
+  | { kind: 'lost'; why: Why; share: number }
+  /** Past the pennant: further than ever. */
+  | { kind: 'best' }
+  /** Through a leap: how many in a row. */
   | { kind: 'under'; n: number };
+
+/** Why the wave was lost: thrown off the board, too slow for the leap, off its side, left behind, or too far in front. */
+export type Why = 'off' | 'leap' | 'side' | 'behind' | 'ahead';
+
+/** What to do right now, and how much of the time for it is left (1 to 0). */
+export interface Advice {
+  kind: 'board' | 'wait' | 'go' | 'soon' | 'close' | 'heavy' | 'loose' | 'left' | 'right' | 'push' | 'brake';
+  left: number;
+}
 
 export interface SerpentSees {
   pos: THREE.Vector3;
@@ -96,6 +128,13 @@ export class Serpent {
   private touch = 9;
   private onFor = 0;
   told = false;
+  advice: Advice | null = null;
+  /** Your best ride so far, as a share of the way round (set by the game), and where its end is marked on this ride. */
+  best = 0;
+  private flagAt = -1;
+  private readonly flag = new THREE.Group();
+  /** How long each leap is this time. */
+  private readonly long = [LEAPS[0], LEAPS[0], LEAPS[0]];
   /** How far up it is: 0 deep down, 1 pushing its wave. */
   private up = 0;
   private amp = 0;
@@ -112,7 +151,7 @@ export class Serpent {
 
   readonly group = new THREE.Group();
   private readonly body: THREE.Mesh;
-  private readonly head = new THREE.Group();
+  readonly head = new THREE.Group();
   private readonly spines: THREE.InstancedMesh;
   private readonly feelers: THREE.InstancedMesh;
   private readonly tips: THREE.Object3D[] = [];
@@ -131,12 +170,13 @@ export class Serpent {
     }
     this.body = this.makeBody();
     this.spines = new THREE.InstancedMesh(sharedGeo('serpentSpine', () => new THREE.ConeGeometry(0.34, 1, 5).scale(0.4, 1, 1.25).translate(0, 0.42, 0)), toon(0xffc94a, { emissive: 0x5a3500, rough: 0.35 }), RINGS);
-    this.feelers = new THREE.InstancedMesh(sphereGeo(0.17, 8, 6), toon(0xffe27a, { emissive: 0xb87a10, rough: 0.3 }), 24);
+    this.feelers = new THREE.InstancedMesh(sphereGeo(0.17, 8, 6), toon(0xffe27a, { emissive: 0xb87a10, rough: 0.3 }), LIGHTS * 2);
     this.makeHead();
     this.sand = this.makeSand();
+    this.makeFlag();
     for (const o of [this.body, this.spines, this.feelers, this.sand]) o.frustumCulled = false;
     this.body.castShadow = this.spines.castShadow = true;
-    this.group.add(this.body, this.spines, this.feelers, this.head, this.sand);
+    this.group.add(this.body, this.spines, this.feelers, this.head, this.sand, this.flag);
     this.group.visible = false;
     this.group.name = 'serpent';
     surf.scene.add(this.group);
@@ -162,7 +202,7 @@ export class Serpent {
     const O = 19;
     const off = (j: number): number => (j - (O - 1) / 2) * 2;
     let best: { cost: number; dirs: THREE.Vector3[]; leaps: number[] } | null = null;
-    const need = Math.round((LEAP + REST + 34) / STEP);
+    const need = Math.round(STRAIGHT / STEP);
     for (const from of [30, 42, 54, 68])
       for (let k = 0; k < 48; k++) {
         const a = (k / 48) * Math.PI * 2;
@@ -272,12 +312,16 @@ export class Serpent {
   }
 
   /** How far past the start of the nearest leap station q is (from -60 on; or null). */
-  private leapAt(q: number): { x: number; i: number } | null {
+  private leapAt(q: number): { x: number; i: number; len: number } | null {
+    let tail: { x: number; i: number; len: number } | null = null;
     for (let i = 0; i < this.leaps.length; i++) {
       const x = this.gap(q, this.leaps[i]);
-      if (x > -60 && x < LEAP + REST + 40) return { x, i };
+      const len = this.long[i];
+      if (x > -60 && x < len + REST + 3) return { x, i, len };
+      // (the next leap may begin to count before the long one before it is quite forgotten)
+      if (x > 0 && x < len + REST + 40) tail = { x, i, len };
     }
-    return null;
+    return tail;
   }
 
   /** The line itself, without the sidestep of a leap. */
@@ -298,7 +342,7 @@ export class Serpent {
     out.f.addScaledVector(out.d, -out.f.dot(out.d)).normalize();
     out.s.crossVectors(out.d, out.f);
     const l = leaning ? this.leapAt(q) : null;
-    const lean = l && l.x > 0 && l.x < LEAP + REST ? (l.i % 2 ? -1 : 1) * ASIDE * (l.x < LEAP ? smooth(l.x, 0, LEAP * 0.85) : 1 - smooth(l.x, LEAP, LEAP + REST)) : 0;
+    const lean = l && l.x > 0 && l.x < l.len + REST ? (l.i % 2 ? -1 : 1) * ASIDE * (l.x < l.len ? smooth(l.x, 0, l.len * 0.85) : 1 - smooth(l.x, l.len, l.len + REST)) : 0;
     if (lean + side !== 0) this.surf.globe.step(out.d, out.s, lean + side, out.d);
     return out;
   }
@@ -346,7 +390,7 @@ export class Serpent {
   /** 0..1: it is in the air over you (the camera looks up). */
   get overhead(): number {
     const l = this.riding ? this.leapAt(this.s) : null;
-    return l ? smooth(l.x, -4, 8) * (1 - smooth(l.x, LEAP - 6, LEAP + 10)) : 0;
+    return l ? smooth(l.x, -4, 8) * (1 - smooth(l.x, l.len - 6, l.len + 10)) : 0;
   }
 
   /** Metres from p to its head. */
@@ -391,16 +435,20 @@ export class Serpent {
     if (st && st.phase === 'calm') st.t = Math.max(st.t, 12);
     const l = this.leapAt(this.s);
     const x = l ? l.x : -99;
+    // the first leap over you is short, and each one after it longer (settled well before it, while all of it is still in the sand)
+    if (l && x < -40) this.long[l.i] = l.len = LEAPS[this.riding ? Math.min(this.leapt, LEAPS.length - 1) : 0];
+    if (x > -40 && x < 0) this.waits = WAITS[this.riding ? Math.min(this.leapt, WAITS.length - 1) : 0];
+    const len = l ? l.len : LEAP;
     const most = this.riding ? lerp(SLOW, FAST, Math.min(1, this.carried / this.round)) : ALONE;
-    const want = most * (x > 0 && x < LEAP ? FASTER : x >= LEAP && x < LEAP + REST ? SLOWER : 1);
-    this.speed += (want - this.speed) * Math.min(1, dt * (x > -2 && x < LEAP + REST + 2 ? 9 : 1.5));
+    const want = most * (x > 0 && x < len ? FASTER : x >= len && x < len + REST ? this.waits : 1);
+    this.speed += (want - this.speed) * Math.min(1, dt * (x > -2 && x < len + REST + 2 ? 9 : 1.5));
     this.s += this.speed * dt;
     this.gone += this.speed * dt;
     if (this.state === 'coming') {
       this.up = Math.min(1, this.up + dt / 4);
       if (this.up >= 1) this.state = 'here';
     } else if (this.state === 'here') {
-      const calm = x < -45 || x > LEAP + REST;
+      const calm = x < -45 || x > len + REST;
       if (calm && (see.busy || (!this.riding && this.gone > this.round * ROUNDS) || this.carried > this.round + 30)) this.state = 'going';
     } else {
       this.up = Math.max(0, this.up - dt / 3);
@@ -415,8 +463,8 @@ export class Serpent {
     }
     // the wave heaves before a leap, falls away while it is in the air, and comes back after the dive
     const heave = 1 + 0.4 * smooth(x, -30, -6);
-    const there = x < 0 ? 1 : x < LEAP ? 1 - smooth(x, 0, 9) : smooth(x, LEAP + REST * 0.55, LEAP + REST);
-    this.amp = HIGH * smooth(this.up, 0, 1) * (x > 0 ? (x < LEAP ? 1.4 : 1) : heave) * there;
+    const there = x < 0 ? 1 : x < len ? 1 - smooth(x, 0, 9) : smooth(x, len + REST * 0.55, len + REST);
+    this.amp = HIGH * smooth(this.up, 0, 1) * (x > 0 ? (x < len ? 1.4 : 1) : heave) * there;
     this.headAt(this.s, this.now);
     this.headAt(this.s + this.speed * 0.2, this.soon);
 
@@ -425,48 +473,60 @@ export class Serpent {
     const past = (q: number): boolean => this.lastX < q && x >= q && x - this.lastX < 5;
     if (past(-30)) evs.push({ kind: 'call', dist });
     if (past(1)) (evs.push({ kind: 'leap', dist }), this.burst(at, 26));
-    if (past(LEAP)) (evs.push({ kind: 'dive', dist }), this.burst(at, 34));
+    if (past(len)) (evs.push({ kind: 'dive', dist }), this.burst(at, 34));
     this.rumble -= dt;
     if (this.rumble <= 0 && this.amp > 0.5) {
       this.rumble = 0.45;
       evs.push({ kind: 'rumble', dist });
     }
-    this.judge(dt, x, see, evs);
+    this.judge(dt, x, len, see, evs);
+    this.advise(x, len, see);
     this.lastX = x;
     this.draw(time, dt);
     return evs;
   }
 
   /** Are you on it? */
-  private judge(dt: number, x: number, see: SerpentSees, evs: SerpentEvent[]): void {
+  private judge(dt: number, x: number, len: number, see: SerpentSees, evs: SerpentEvent[]): void {
     const d = this.surf.globe.up(see.pos, _a).sub(this.now.d).multiplyScalar(this.surf.globe.r);
     this.at.x = d.dot(this.now.s);
-    this.at.z = d.lengthSq() > 2500 ? 99 : d.dot(this.now.f);
+    this.at.z = d.lengthSq() > 3600 ? 99 : d.dot(this.now.f);
     const on = see.riding && this.swell(see.pos) > 0.12 && this.at.z > -2.5;
-    const leaping = x > 0 && x < LEAP + REST;
+    const leaping = x > 0 && x < len + REST;
     // (right at its foot the sand hardly rises, but that is where the wave carries you best)
     const foot = see.riding && this.at.z > 0 && this.at.z < 20 && Math.abs(this.at.x) < 9;
     this.touch = on || foot || leaping ? 0 : this.touch + dt; // (there is no wave to be on while it leaps)
+    if (this.touch === 0) (this.leftX = this.at.x), (this.leftZ = this.at.z);
     if (!this.riding) {
       this.onFor = on ? this.onFor + dt : 0;
       // (in front of the crest: somebody the wave is just slipping away under is not riding it)
       if (this.onFor > 1.1 && this.at.z > 0) {
         this.riding = true;
-        this.carried = this.under = 0;
+        this.carried = this.under = this.leapt = 0;
         this.told = this.over = false;
+        this.plant(this.best > 0.05 && this.best < 1 ? this.s + this.best * this.round : -1);
         evs.push({ kind: 'on' });
       }
       return;
     }
     this.carried += this.speed * dt;
-    if (!see.riding || this.at.z === 99 || (leaping ? Math.hypot(this.at.x, this.at.z) > 34 : this.touch > (this.at.z > 2 && Math.abs(this.at.x) < 11 ? 5 : 1.4))) {
+    if (!see.riding || this.at.z === 99 || (leaping ? Math.hypot(this.at.x, this.at.z) > FAR : this.touch > (this.at.z > 2 && Math.abs(this.at.x) < 11 ? 5 : 1.4))) {
       this.riding = false;
       this.onFor = 0;
-      evs.push({ kind: 'lost' });
+      this.plant(-1);
+      const why: Why = !see.riding ? 'off' : x > 0 && x < len + REST + 38 && this.leftZ < 2 ? 'leap' : this.leftZ < -1.5 ? 'behind' : Math.abs(this.leftX) > 6 ? 'side' : this.leftZ < 2 ? 'behind' : 'ahead'; // (judged by where you left it: a moment later whoever steered off its side is behind it too)
+      evs.push({ kind: 'lost', why, share: this.carried / this.round });
       return;
     }
-    if (x > 1 && x < LEAP) this.over = true;
-    else if (on && this.over && x > LEAP) {
+    if (this.flagAt > 0 && this.s > this.flagAt) {
+      this.flagAt = -1;
+      evs.push({ kind: 'best' });
+    }
+    if (x > 1 && x < len) {
+      if (!this.over) this.leapt++;
+      this.over = true;
+    }
+    else if (on && this.over && (x > len || x < 0)) {
       this.over = false;
       evs.push({ kind: 'under', n: ++this.under });
     }
@@ -477,6 +537,75 @@ export class Serpent {
   }
   /** It has leapt over you, and you are not back on its wave yet. */
   private over = false;
+  /** Leaps met on this ride. */
+  private leapt = 0;
+  /** Where on the wave you were last. */
+  private leftX = 0;
+  private leftZ = 0;
+  private waits = WAITS[0];
+
+  /** What somebody on the wave, or waiting for it, had better do now. */
+  private advise(x: number, len: number, see: SerpentSees): void {
+    const { at } = this;
+    this.advice = null;
+    if (this.state === 'going' || see.busy) return;
+    if (!this.riding) {
+      // it is on its way to you, and you stand where its wave will pass
+      const far = this.gap(this.nearest(see.pos), this.s);
+      const beside = this.lineAt(this.nearest(see.pos), _e).distanceTo(this.surf.globe.up(see.pos, _c)) * this.surf.globe.r;
+      if (far < 3 || far > 78 || beside > 10 || this.up < 0.5) return;
+      this.advice = !see.riding ? { kind: 'board', left: far / 78 } : far > CATCH ? { kind: 'wait', left: (far - CATCH) / (78 - CATCH) } : { kind: 'go', left: 0 };
+      return;
+    }
+    if (x > -40 && x < -HEAVY) this.advice = { kind: at.z > CLOSE ? 'close' : 'soon', left: (-x - HEAVY) / (40 - HEAVY) };
+    else if (x >= -HEAVY && x < 2) this.advice = { kind: 'heavy', left: (2 - x) / (HEAVY + 2) };
+    else if (x >= 2 && x < len + REST && at.z > 26) this.advice = { kind: 'brake', left: 0 };
+    else if (x >= 2 && x < len + REST * 0.7) this.advice = { kind: 'loose', left: 1 - x / (len + REST * 0.7) };
+    else if (Math.abs(at.x) > 4.5) this.advice = { kind: at.x > 0 ? 'right' : 'left', left: 0 };
+    else if (at.z < 0.5) this.advice = { kind: 'push', left: 0 };
+    else if (at.z > 18) this.advice = { kind: 'brake', left: 0 };
+  }
+
+  /** Seconds until its wave reaches p (or null: it is not about, or p lies far off its way). */
+  comesIn(p: THREE.Vector3): number | null {
+    if (this.state !== 'here' && this.state !== 'coming') return null;
+    const q = this.nearest(p);
+    if (this.lineAt(q, _e).distanceTo(this.surf.globe.up(p, _c)) * this.surf.globe.r > 40) return null;
+    return ((((q - this.s) % this.round) + this.round) % this.round) / ALONE;
+  }
+
+  /** The pennant where the best ride ended: across its way at station q (below 0: put away). */
+  private plant(q: number): void {
+    this.flagAt = q;
+    this.flag.visible = q > 0;
+    if (q <= 0) return;
+    const g = this.surf.globe;
+    const h: Head = { d: new THREE.Vector3(), f: new THREE.Vector3(), s: new THREE.Vector3() };
+    this.headAt(q, h);
+    this.flag.position.copy(g.c).addScaledVector(h.d, g.r + g.heightAt(h.d));
+    Globe.basis(h.d, h.f, this.flag.quaternion);
+  }
+
+  /** Two poles with a string of pennants between them, high enough for the wave to go under. */
+  private makeFlag(): void {
+    const pole = toon(0xfff3dc, { rough: 0.5 });
+    const gold = toon(0xffc94a, { emissive: 0x8a5a00, rough: 0.35 });
+    const teal = toon(0x1fa7a0, { emissive: 0x0a4a48, rough: 0.45 });
+    const W = 10.5;
+    const high = 8.4;
+    for (const s of [-1, 1]) {
+      this.flag.add(mesh(sharedGeo('serpentPole', () => new THREE.CylinderGeometry(0.13, 0.2, 10, 8)), pole, s * W, 4, 0));
+      this.flag.add(mesh(sphereGeo(0.42, 14, 10), gold, s * W, 9.1, 0));
+    }
+    const sag = (u: number): number => high - 1.5 * (1 - u * u);
+    this.flag.add(mesh(sharedGeo('serpentRope', () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => new THREE.Vector3((i / 6 - 1) * W, sag(i / 6 - 1), 0))), 30, 0.05, 5)), pole));
+    const tri = sharedGeo('serpentPennant', () => new THREE.ConeGeometry(0.62, 1.5, 3).scale(1, -1, 0.12).translate(0, -0.75, 0));
+    for (let i = 0; i < 11; i++) {
+      const u = (i - 5) / 5.6;
+      this.flag.add(mesh(tri, i % 2 ? teal : gold, u * W, sag(u), 0));
+    }
+    this.flag.visible = false;
+  }
 
   /** Somebody up against its body where it goes in or out of the sand is moved aside. */
   nudge(p: THREE.Vector3, dt: number): void {
@@ -537,10 +666,10 @@ export class Serpent {
       const gh = g.heightAt(h.d);
       _p.copy(g.c).addScaledVector(h.d, g.r + gh);
       const l = this.leapAt(q);
-      const u = l ? l.x / LEAP : -1;
+      const u = l ? l.x / l.len : -1;
       let y = this.swell(_p) * 0.82 - r.r * 0.55 + Math.sin(k * 0.55 - time * 4) * 0.16 + deep;
-      if (u > 0 && u < 1) y = Math.max(y, -1.9 + (PEAK + 1.9) * 4 * u * (1 - u));
-      else if (l && l.x < LEAP + 4 && l.x > -4) y = Math.min(y, -1.9 + Math.max(0, Math.abs(l.x - LEAP / 2) - LEAP / 2) * 0.4);
+      if (u > 0 && u < 1) y = Math.max(y, -1.9 + (peak(l!.len) + 1.9) * 4 * u * (1 - u));
+      else if (l && l.x < l.len + 4 && l.x > -4) y = Math.min(y, -1.9 + Math.max(0, Math.abs(l.x - l.len / 2) - l.len / 2) * 0.4);
       r.y = y;
       r.p.copy(g.c).addScaledVector(h.d, g.r + gh + y);
     });
@@ -552,22 +681,31 @@ export class Serpent {
     up.addScaledVector(t, -up.dot(t)).normalize();
     this.head.quaternion.copy(Globe.basis(up, t, _q));
     this.head.position.copy(r0.p).addScaledVector(t, 0.3);
+    const glowing = this.leapAt(this.s);
     // its feelers glide over the sand ahead, along the way it is going to take
-    const calm = clamp(this.amp / HIGH, 0, 1);
-    const glow = this.leapAt(this.s);
-    const flash = glow && glow.x > -30 && glow.x < 0 ? 1.35 + 0.45 * Math.sin(time * 18) : 1;
+    // (while it is in the air they lie on the sand, all the way to where the wave will come back)
+    const air = glowing ? smooth(glowing.x, -1, 5) * (1 - smooth(glowing.x, glowing.len + REST * 0.5, glowing.len + REST * 0.9)) : 0;
+    const calm = Math.max(clamp(this.amp / HIGH, 0, 1), air);
+    const flash = glowing && glowing.x > -40 && glowing.x < 0 ? 1.35 + 0.45 * Math.sin(time * (glowing.x > -HEAVY ? 24 : 12)) : 1 + 0.5 * air;
     let i = 0;
     for (const side of [-1, 1]) {
-      for (let k = 0; k < 12; k++) {
-        const q = this.s + 2 + k * 1.55;
-        this.headAt(q, h, side * (2.2 + k * 0.4 + Math.sin(time * 3 + k * 0.5) * 0.25));
+      for (let k = 0; k < LIGHTS; k++) {
+        let q = this.s + 2 + (k / (LIGHTS - 1)) * (REACH - 2);
+        let wide = 2.2 + Math.min(2.6, k * 0.3);
+        if (air > 0 && glowing) {
+          const end = this.s - glowing.x + glowing.len + REST * 0.85;
+          const n = LIGHTS - 1;
+          q = lerp(q, end - (n - k) * Math.min(4, Math.max(0.5, (end - this.s) / n)), air);
+          wide = lerp(wide, 3.1, air);
+        }
+        this.headAt(q, h, side * (wide + Math.sin(time * 3 + k * 0.5) * 0.25));
         _p.copy(g.c).addScaledVector(h.d, g.r + g.heightAt(h.d));
         _p.addScaledVector(h.d, this.swell(_p) + 0.3 + Math.sin(time * 5 - k * 0.7) * 0.1);
-        const z = calm * flash * (1.15 - k * 0.045);
+        const z = calm * flash * (1.15 - k * 0.025);
         this.feelers.setMatrixAt(i++, _m.compose(_p, _q.identity(), _s.setScalar(Math.max(0.001, z))));
-        if (k === 11) {
+        if (k === LIGHTS - 1) {
           const tip = this.tips[side < 0 ? 0 : 1];
-          tip.position.copy(_p);
+          tip.position.copy(_p).addScaledVector(h.d, 1.5); // (up on its feeler, clear of the sand)
           tip.scale.setScalar(Math.max(0.001, calm * flash));
         }
       }
@@ -731,7 +869,7 @@ export class Serpent {
       const tip = new THREE.Group();
       tip.add(mesh(sphereGeo(0.3, 12, 8), basic(0xfff0b0)));
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd76a, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
-      halo.scale.setScalar(2.6);
+      halo.scale.setScalar(2.4);
       tip.add(halo);
       this.tips.push(tip);
       this.group.add(tip);
@@ -744,7 +882,7 @@ export class Serpent {
   /** Tests. */
   view(): Record<string, unknown> {
     const l = this.leapAt(this.s);
-    return { state: this.state, s: this.s, gone: this.gone, round: this.round, speed: this.speed, up: this.up, amp: this.amp, leaps: [...this.leaps], x: l?.x ?? null, riding: this.riding, carried: this.carried, under: this.under, at: { ...this.at }, wait: this.wait, visible: this.group.visible, head: this.head.position.toArray(), peak: Math.max(...this.rings.map((r) => r.y)) };
+    return { state: this.state, s: this.s, gone: this.gone, round: this.round, speed: this.speed, up: this.up, amp: this.amp, leaps: [...this.leaps], x: l?.x ?? null, riding: this.riding, carried: this.carried, under: this.under, at: { ...this.at }, wait: this.wait, advice: this.advice && { ...this.advice }, long: [...this.long], flag: this.flagAt, visible: this.group.visible, head: this.head.position.toArray(), peak: Math.max(...this.rings.map((r) => r.y)) };
   }
 }
 
