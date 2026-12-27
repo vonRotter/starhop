@@ -172,7 +172,7 @@ const S: Record<string, [string, string]> = {
   oTass: ['Take Tass to your ship', 'Ta med Tass til skipet'],
   oEngine: ['Push the engine to Bolt\'s ship', 'Dytt motoren til skipet til Bolt'],
   oWay: ['Light the way lamps', 'Tenn lampene langs veien'],
-  oGuests: ['Lead the guests to the party', 'Få gjestene til festen'],
+  oGuests: ['Lead the guests home', 'Få gjestene til festen'],
   pFruit: ['Put down star fruit', 'Legg fra deg stjernefrukt'],
   tassSee: ['There is Tass! Give him star fruit.', 'Der er Tass! Gi ham stjernefrukt.'],
   tassSeeNone: ['There is Tass! Find him star fruit.', 'Der er Tass! Finn stjernefrukt.'],

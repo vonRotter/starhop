@@ -358,9 +358,10 @@ const fly = ({ kind, seed, secs = 150, beat = true }) => {
   return { haul, swarm, fell: t !== null, secs: t ?? secs, lifts, high, best: s.whale().best };
 };
 const rides = {};
+const RIDES = 28; // (about 3 in 10 of the practised fall: with 14 rides more than half did by chance, once in thirty times)
 for (const kind of ['practised', 'newcomer']) {
   const got = [];
-  for (let i = 0; i < 14; i++) got.push(await page.evaluate(fly, { kind, seed: 11 + i * 5 }));
+  for (let i = 0; i < RIDES; i++) got.push(await page.evaluate(fly, { kind, seed: 11 + i * 5 }));
   rides[kind] = got;
   note(`${kind}: ${got.map((g) => `${g.haul} ✨${g.fell ? ` (fell after ${g.secs.toFixed(0)} s)` : ''}, on the beat ${g.high} times`).join('; ')}`);
 }
@@ -369,7 +370,7 @@ const fell = (a) => a.filter((g) => g.fell).length;
 check(mean(rides.practised) > mean(rides.newcomer) * 1.25, 'practice brings home more stardust in one ride', `${mean(rides.practised).toFixed(1)} and ${mean(rides.newcomer).toFixed(1)}`);
 // (in 24 rides each 5 and 9 fell: too few to compare head by head here, but for what they bring home the risk is three times as big)
 const risk = (a) => (100 * fell(a)) / (mean(a) * a.length);
-check(risk(rides.practised) < risk(rides.newcomer) && fell(rides.practised) <= 7, 'and makes the same stardust less of a risk', `${fell(rides.practised)} and ${fell(rides.newcomer)} of 14 fell within 150 s: ${risk(rides.practised).toFixed(1)} and ${risk(rides.newcomer).toFixed(1)} falls for a hundred`);
+check(risk(rides.practised) < risk(rides.newcomer) && fell(rides.practised) <= RIDES / 2, 'and makes the same stardust less of a risk', `${fell(rides.practised)} and ${fell(rides.newcomer)} of ${RIDES} fell within 150 s: ${risk(rides.practised).toFixed(1)} and ${risk(rides.newcomer).toFixed(1)} falls for a hundred`);
 check(rides.newcomer.every((g) => g.secs > 15) && mean(rides.newcomer) >= 5, 'and a newcomer still has a good ride', rides.newcomer.map((g) => `${g.secs.toFixed(0)} s`).join(', '));
 check(rides.practised.some((g) => g.swarm >= 2), 'when all of it is caught a new swarm comes');
 r = await whale();

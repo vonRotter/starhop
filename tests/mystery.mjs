@@ -226,7 +226,10 @@ await page.waitForTimeout(300);
 await page.keyboard.press('KeyE');
 await page.waitForFunction(() => !!window.__sh.info().scope, null, { timeout: 8000 }).catch(() => {});
 await page.waitForTimeout(400);
-await page.keyboard.press('KeyA');
+// (held across a few frames, as a finger does: A is read as steering, and a tap between two slow frames is not seen)
+await page.keyboard.down('KeyA');
+await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+await page.keyboard.up('KeyA');
 await page.waitForFunction(() => window.__sh.info().scope === 'stars', null, { timeout: 8000 }).catch(() => {});
 check((await k.info()).scope === 'stars', 'the telescope turns to a giant drawn in stars');
 check((await seen()).includes('stars'), 'and the notebook has the signs and their dots');
