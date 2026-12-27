@@ -73,9 +73,45 @@ The last point is where most of the design below comes from.
 
 ## Part 2: what was built from that list
 
-Every new thing can be left alone. No quest needs a trial or the mystery, and the quests' own counts
-are as they were. "Extra time" in Options makes everything timed go slower; it is off unless the
+Every new thing can be left alone, except the four quests below. No quest needs a trial or the mystery. "Extra time" in Options makes everything timed go slower; it is off unless the
 player turns it on.
+
+### Four quests with a story
+
+Everything round the main story had come to ask something, but the story itself was still the errands of the table
+above, which is what everybody meets first. Played through from the first word to the ending by simulated players
+(8 practised, 8 newcomers), 84 % of the time was flying, walking or holding a button with nothing to decide. The four
+weakest, weakest first, were rewritten; rewards and their order are the same (`src/game/tale.ts`).
+
+| Quest | Why it was weak | What it asks now | What can go wrong | What stays behind |
+| --- | --- | --- | --- | --- |
+| Bolt 4: gears | Three walks to three markers, nothing else | The gears lie under heaps of sand: blow it away with the jetpack, low over the heap. The heap that glints has the gear | Too high, and the sand settles again; somebody is asleep in the wrong heap; the last gear rolls off; air, storm | A windmill turns in Bolt's camp |
+| Pip 4: the star party | Fruit and ice a second time; the only skill was the ice pillars of Pip 2 again | Fetch a flame from a lamp in the Glowwood and lead four guests home in the dark, from way lamp to way lamp | The flame burns down; in the wind it goes out unless you stand still; whoever loses the light sits down and waits | Five lamps burn along the way, and the party hangs ready for the feast |
+| Bolt 1: the ship | Two kinds of things to search for, and the longest flights | Push the runaway ball engine home. When it trembles it is about to jump, away from whoever stands by it | Stand on the wrong side, and it jumps off the wrong way. Bolt can wind it back | The ship is whole and stops smoking |
+| Pip 1: life on Bloom | Three scans, three fruit, nothing to work out | The scans, and Tass, Pip's shy pup: put star fruit down and step back; then walk, not run, to the ship | Too near, and he hides; run, and he sits down. Nothing is lost | Tass lives with Pip, and comes along on the lantern walk |
+
+The first quest starts as gently as before: walk, look, scan, gather. The new thing comes last, has no time limit, and
+says why when it does not work. What was gathered before a quest was taken stays in the bag; only Tass eats three star
+fruit. A save from before that had already gathered what the old quest asked is handed in as it was agreed then, with
+the old thanks; one that was half way keeps its scans, gears and things and goes on with the new quest.
+
+Simulated players, 8 runs of the whole line each, before and after (seconds, all flights included; the ring race itself
+was not flown; every second newcomer took no notice of the engine's hiccups or of the wind):
+
+| Quest | Practised | of it nothing to decide | Newcomer | of it nothing to decide |
+| --- | --- | --- | --- | --- |
+| Pip 1 | 128, now 150 | 84 %, now 79 % | 162, now 182 | 79 %, now 74 % |
+| Bolt 1 | 200, now 66 | 75 %, now 66 % | 258, now 89 | 70 %, now 57 % |
+| Bolt 4 | 119, now 117 | 100 %, now 81 % | 172, now 177 | 100 %, now 74 % |
+| Pip 4 | 156, now 90 | 80 %, now 56 % | 195, now 112 | 79 %, now 57 % |
+| All eight | 994, now 809 | 84 %, now 79 % | 1220, now 992 | 84 %, now 77 % |
+
+What is left of it is mostly flying between planets, which was not touched. Newcomers who stood
+still in the wind never lost the light in 8 more walks, and left a guest behind three times in all; those who only
+ran lost it one to three times on each of 8 walks and left guests behind more than ten times, but got everybody home as well.
+The simulated players know where everything is and what the
+signals mean, which a person has to find out, so real times will be longer. The next one to look at is Pip 3, the
+probe: still a walk to a marker, though in a sandstorm.
 
 ### Creatures that must be worked out
 
@@ -189,8 +225,8 @@ in the sky for good.
 
 ### The ending
 
-When all of Pip's and Bolt's quests are done a big lantern stands by the pad on Pebble. The player
-lights it when they like: evening falls, Pip, Bolt and the creatures you have found dance, lanterns
+The lantern walk of Pip's last quest ends at a big lantern by the pad on Pebble. When all of Pip's and
+Bolt's quests are done, night stays over Pebble until the player lights it, when they like: evening falls, Pip, Bolt and the creatures you have found dance, lanterns
 rise, there are fireworks, and a last card shows what you have done and what is still out there.
 
 ### How it was checked

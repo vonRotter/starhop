@@ -17,15 +17,21 @@ to `main`; Pages must use **Settings → Pages → Source: GitHub Actions**).
 - **Frost**: snow, ice pillars (ice on top: use the jetpack) and geysers that throw you up high.
 - **Dune**: sand, mesas and crystals, hidden behind a space storm. Needs the hyperdrive.
 
-Quests from Pip: scan 3 kinds of creatures on Bloom (only kinds that live there count) and bring 3 star
-fruit (reward: jetpack), bring 5 ice
-(reward: hyperdrive; a jump costs 1 crystal), find the lost probe on Dune (reward: super scanner),
-and a star party with 4 star fruit and 4 ice (reward: an orbit ring and gold paint).
+Quests from Pip: find Tass, Pip's shy pup, on Bloom, win him with star fruit and walk him to the ship,
+and scan 3 kinds of creatures that live there (reward: jetpack); bring 5 ice
+(reward: hyperdrive; a jump costs 1 crystal); find the lost probe on Dune (reward: super scanner);
+and lead four guests home from the Glowwood to the star party, with a flame that the wind can blow out,
+from way lamp to way lamp (reward: an orbit ring and gold paint).
 
-**Bolt** the mechanic camps by his crashed ship on Bloom: bring 3 crystals and 2 star fruit (plans
-for a boost upgrade), put sensors on 3 Frost geysers between bursts (plans for an air suit), win a
+**Bolt** the mechanic camps by his crashed ship on Bloom: push his runaway ball engine home, which
+hiccups and jumps away from whoever stands by it (plans for a boost upgrade), put sensors on 3 Frost geysers between bursts (plans for an air suit), win a
 medal in the ring race around Pebble (plans for a big energy tank), and, once you have the
-hyperdrive, find his 3 gears on Dune (super jetpack and his welding visor).
+hyperdrive, blow the sand off his 3 gears on Dune with the jetpack (super jetpack and his
+welding visor).
+
+These four are in `src/game/tale.ts`. Each leaves something behind for good: Tass lives with Pip, the ship is
+whole, a windmill turns in Bolt's camp, and the way lamps burn. A save from before they were rewritten that had
+already gathered what a quest asked for is handed in as it was agreed then.
 
 The **workbench** in Pip's outpost turns resources into upgrades (boost, energy tank, air suit; each
 needs Bolt's plans), ship paint (💎1 🧊1) and helmet gear (⭐2: antenna headset, holo visor, radar dish). Owned
@@ -108,8 +114,8 @@ each, once, and going round the sun turns the ship's engines comet blue for good
 (`src/game/mystery.ts`). The log gets a notebook page once you have found something; it writes down
 only what you have seen, and gives a hint when you press for one. The answer differs from game to game.
 
-**The end.** When all of Pip's and Bolt's quests are done, a big lantern stands by the pad on Pebble.
-Light it, and the star feast begins (`src/game/ending.ts`); afterwards you can play on. A save that
+**The end.** Pip's lantern walk ends at a big lantern by the pad on Pebble. When all of Pip's and Bolt's
+quests are done, light it, and the star feast begins (`src/game/ending.ts`); afterwards you can play on. A save that
 had finished every quest before there was an ending counts as finished.
 
 What the game asks of the player, place by place and quest by quest: `docs/challenge.md`.
@@ -237,7 +243,7 @@ with a Couch profile, quest 1 (scan, gather, autopilot to Bloom and back, land, 
 reload and Continue, quest log, Norwegian, a fake gamepad, and with `FULL=1` also quests 2 and 3
 (jetpack, hyperjump, the probe). Then milestone 2 in a second profile: a milestone-1 save continues
 (save migration), options, Bolt's four quests, crafting, geyser sensors, ice, running out of air,
-the ring race, gears and a sandstorm with shelter, Pip's star party, log pictures and a reload.
+the ring race, gears under the sand and a sandstorm with shelter, Pip's star party, log pictures and a reload.
 `ONLY_M2=1` runs just that part, `SKIP_M2=1` leaves it out. `tests/autopilot.mjs` checks that the autopilot and
 auto-landing hand control back (Z, steering) and that their messages go away. It fails on any console error or
 warning. `tests/round.mjs` checks the round planets: walking round and back, gravity by size, lands, the
@@ -255,6 +261,8 @@ ride round every planet by practised and newcomer riders (`PROBE=1 node tests/bo
 `tests/deep.mjs` breaks the ice for the glimmer: where it goes, what a landing does, all three holes, and the leap.
 `tests/comet.mjs` flies with the comet: its way round, getting on, the ice, the ring halfway, the sun, the calm, and letting go.
 `tests/serpent.mjs` rides the sand serpent's wave: when it comes, its way round, catching the wave, the leaps, what it tells you, and keeping out of the way.
+`tests/story.mjs` plays the four quests that tell a story, the right way and the careless way: Tass, the runaway engine,
+the gears under the sand and the lantern walk, with saves in the middle of each and saves from before them.
 The challenge tests play with simulated players that see things late and make slips (`tests/kit.mjs`; the
 numbers are assumptions): `tests/creatures.mjs` (each creature's habit), `tests/trials.mjs` (each trial;
 `node tests/trials.mjs perch` runs one), `tests/mystery.mjs` (the whole song, wrong tries, hints, saves at each

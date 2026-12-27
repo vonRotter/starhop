@@ -49,6 +49,8 @@ export async function start(profile, { save = null, quality = 'low', viewport = 
         localStorage.clear();
         localStorage.setItem(`p.${p}.starhop.quality`, q);
         if (st) localStorage.setItem(`p.${p}.starhop.save`, JSON.stringify(st));
+        // (this page is thrown away now: its own save every five seconds must not come in between)
+        Storage.prototype.setItem = () => {};
       }, [profile, state, quality]);
       await kit.reload();
     },
