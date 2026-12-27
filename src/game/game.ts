@@ -3155,7 +3155,6 @@ export class Game {
 
   /** Where the engine lies, for the save. */
   private engineAt(e: Engine): void {
-    if (e.speed > 0.4) return;
     const m = this.surface!.globe.toMap(e.pos, _v);
     this.state.tale.engine = [Math.round(m.x * 10) / 10, Math.round(m.z * 10) / 10];
   }

@@ -219,13 +219,14 @@ r = await page.evaluate(() => {
 });
 check(r.trembled && r.wrong > 4, 'stand on the wrong side, and it goes the wrong way', `${r.wrong.toFixed(0)} m further off`);
 check(r.right < -4, 'stand behind it, and it helps you', `${(-r.right).toFixed(0)} m nearer`);
+await sh('putAt', await page.evaluate(() => window.__sh.world(0, 0))); // (away from it, so that it comes to rest)
+await sh('sim', 8);
 const at = (await tale()).engine.left;
-await sh('sim', 4);
 await sh('save');
 await k.reload();
 await k.play();
 await sh('sim', 0.2);
-check(Math.abs((await tale()).engine.left - at) < 6, 'saved: it lies where you left it', `${at.toFixed(0)} m, then ${(await tale()).engine.left.toFixed(0)} m`);
+check(Math.abs((await tale()).engine.left - at) < 1, 'saved: it lies where you left it', `${at.toFixed(0)} m, then ${(await tale()).engine.left.toFixed(0)} m`);
 await talk('bolt');
 const buttons = await page.$$eval('#dlg-buttons button', (b) => b.map((x) => x.textContent));
 check(buttons.some((b) => /Wind/.test(b)), 'Bolt offers to wind it back to where it lay', buttons.join(' | '));
