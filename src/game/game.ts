@@ -21,6 +21,7 @@ import { Bean, CHAR_HEIGHT } from './models';
 import { HOSTILE, PLANETS, SPECIES, STORM_RADIUS, SUN_RADIUS, planetById, type PlanetDef, type PlanetId, type ResourceId } from './planets';
 import { PLACES, hushStone, placesOn, type PlaceRt } from './places';
 import { Race, RING_R } from './race';
+import { River, type RiverEvent } from './river';
 import { AIR_FLIGHT, SPACE_FLIGHT, Ship, type FlightParams } from './ship';
 import { Space } from './space';
 import { Globe } from './globe';
@@ -186,6 +187,15 @@ export class Game {
   private logTab: LogTab = 'quests';
   private titleAngle = 0;
   readonly race = new Race();
+  /** The river of light to the planet you are flying to (river.ts). */
+  readonly river = new River();
+  private riverSeed = Math.floor(Math.random() * 1e6);
+  private riverWait = 0;
+  /** (Tests: space without rivers, to compare.) */
+  private riverOff = false;
+  private toldRiver = 0;
+  private riverNote = 0;
+  private readonly riverParams: FlightParams = { ...SPACE_FLIGHT };
   private readonly racePrev = new THREE.Vector3();
   private raceMsg = 0;
   private bumpCooldown = 0;
@@ -273,7 +283,7 @@ export class Game {
       new THREE.MeshBasicMaterial({ color: 0x4cfcd2, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     this.beam.visible = false;
-    this.space.scene.add(this.ship.root, this.race.group);
+    this.space.scene.add(this.ship.root, this.race.group, this.river.group);
     window.addEventListener('resize', () => this.resize());
     this.resize();
     this.renderer.domElement.addEventListener('click', () => {
@@ -814,6 +824,8 @@ export class Game {
       this.ship.forward(this.ship.vel).multiplyScalar(30);
       this.ship.controls.throttle = 0.2;
     }
+    this.river.clear();
+    this.riverWait = 0;
     this.camQuat.copy(this.ship.quat);
     this.camLag.set(0, 0, 0);
     this.prevVel.copy(this.ship.vel);
@@ -864,6 +876,7 @@ export class Game {
     this.camera.far = 1500;
     this.camera.updateProjectionMatrix();
     this.ship.params = this.airParams;
+    this.river.clear();
     if (!s.visited.includes(id)) s.visited.push(id);
     s.where = id;
     this.frameQ.identity();
@@ -1104,7 +1117,10 @@ export class Game {
       if (res.chime >= 0 && this.mode === 'foot') sfx.chime(res.chime);
       // the things in places finish what they are doing, even if you take off meanwhile
       if (!this.overlay) this.updateUses(dt);
-    } else this.space.update(dt, this.time, this.camera);
+    } else {
+      this.space.update(dt, this.time, this.camera);
+      if (render && !this.overlay) this.river.draw(dt);
+    }
     // behind the card the feast goes on
     if (this.feast && this.overlay === 'ending') {
       this.stepFeast(dt);
@@ -1253,7 +1269,10 @@ export class Game {
     if (i.pressed('hyper')) this.tryHyper();
     if (i.pressed('land')) this.hud.toast(t('tooHigh'));
     const comet = this.space.comet;
-    if (comet.riding) return this.rideComet(dt);
+    if (comet.riding) {
+      if (this.river.to) this.river.clear();
+      return this.rideComet(dt);
+    }
     if (!this.hyper) this.pilot(dt);
     if (this.autopilot && !this.hyper) {
       const target = planetById(this.state.target);
@@ -1295,9 +1314,10 @@ export class Game {
       s.controls.slide = false;
     }
     this.racePrev.copy(s.pos);
+    this.flowRiver(dt);
     s.updateFlight(dt);
     this.raceEvent(this.race.update(dt, this.racePrev, s.pos, s.vel));
-    if (!this.hyper && !this.fade && !this.autopilot && !this.raceAuto && !this.race.running) this.meetComet(dt);
+    if (!this.hyper && !this.fade && !this.autopilot && !this.raceAuto && !this.race.running && !this.river.inside) this.meetComet(dt);
     // the sun is too hot to touch
     const ds = s.pos.length();
     if (ds < SUN_RADIUS * 1.5) {
@@ -1338,6 +1358,54 @@ export class Game {
     s.updateVisuals(dt, this.time);
     setHum(0.3 + s.thrust * 0.7, s.boosting);
     this.chaseCamera(dt);
+  }
+
+  /**
+   * The river of light to where you are going: laid when you come out into space or choose another planet, and
+   * again when you have strayed far from it. In it the ship flies as always, only faster the longer you hold it.
+   */
+  private flowRiver(dt: number): void {
+    const s = this.ship;
+    const river = this.river;
+    const target = planetById(this.state.target);
+    const open = !this.riverOff && !this.hyper && !this.fade && !this.raceAuto && !this.race.running && (this.state.hyperdrive || !target.locked);
+    s.params = this.spaceParams;
+    if (!open) {
+      if (river.to) river.clear();
+      this.riverWait = 0;
+      return;
+    }
+    if (river.to !== target.id || river.lost) {
+      // (not while the planets are still being leafed through)
+      this.riverWait += dt;
+      if (this.riverWait < 0.4 && river.to !== null) return;
+      this.riverWait = 0;
+      this.riverSeed += 1;
+      if (river.lay(s.pos, target, this.riverSeed, this.extraTime ? 1.45 : 1) && this.toldRiver++ < 1) {
+        this.hud.toast(`🌊 ${t('riverSee')}`, 5);
+        say(t('riverSee'));
+      }
+    }
+    for (const e of river.update(dt, s, !this.autopilot)) this.riverEvent(e);
+    if (river.flow > 0) {
+      const { cruise, boost } = river.carry();
+      Object.assign(this.riverParams, this.spaceParams);
+      this.riverParams.maxSpeed *= cruise;
+      this.riverParams.boostSpeed *= boost;
+      s.params = this.riverParams;
+    }
+    // a rising row of notes while it takes hold
+    const note = Math.floor(river.flow * 3 + 0.05);
+    if (note > this.riverNote) sfx.chime(note - 1);
+    this.riverNote = note;
+  }
+
+  private riverEvent(e: RiverEvent): void {
+    if (e === 'in') sfx.whoosh();
+    else if (e === 'full') {
+      this.shake = Math.max(this.shake, 0.4);
+      sfx.ring();
+    }
   }
 
   /** Near the comet: a word about it the first time, its hard head, and the stream that takes hold. */
@@ -4316,7 +4384,7 @@ export class Game {
       const autoHint = !this.autopilot && !this.autoLand && !this.race.running && elsewhere && (this.mode === 'air' || !s.visited.includes(s.target));
       if (this.lander) this.hud.prompt(this.lander.waiting ? `${dev === 'gamepad' ? k('', 'A') : k('Shift', '')}${t('perchUp')}` : null, true);
       else if (this.mode === 'air' && !this.autoLand && this.takeoff <= 0 && this.overPerch()) this.hud.prompt(`${k('L', 'X')}${t('perchLand')} 🛬`, true);
-      else if (this.space.comet.riding && this.mode === 'space') this.hud.prompt(null);
+      else if (this.mode === 'space' && (this.space.comet.riding || this.river.inside)) this.hud.prompt(null);
       else if (autoHint) this.hud.prompt(`${k('Z', 'B')}${t('autoTo', { p: t(s.target) })}`, true);
       else if (this.mode === 'space') this.hud.prompt(null);
       else if (this.surface?.trials.arches?.running) this.hud.prompt(null); // it would hide the next ring
@@ -4789,6 +4857,13 @@ export class Game {
         this.camQuat.copy(this.ship.quat);
         this.race.reset();
         return true;
+      },
+      river: () => ({ ...this.river.view(), pos: this.ship.pos.toArray(), vel: this.ship.vel.toArray(), speed: this.ship.speed, fwd: this.ship.forward(new THREE.Vector3()).toArray(), right: this.ship.right(new THREE.Vector3()).toArray(), up: this.ship.up(new THREE.Vector3()).toArray(), off: this.river.where(this.ship.pos)?.off ?? null }),
+      /** Test setup: which river the next one is, or none. */
+      riverSeed: (n: number | null) => {
+        this.riverOff = n === null;
+        this.riverSeed = n ?? 0;
+        this.river.clear();
       },
       comet: () => ({ ...this.space.comet.view(), done: [...this.state.comet], best: this.state.bests.comet, pos: this.space.comet.group.position.toArray() }),
       /** Test setup: the comet's clock, and the ship in its tail, `z` metres behind the head. */

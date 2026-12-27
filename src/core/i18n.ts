@@ -455,6 +455,7 @@ const S: Record<string, [string, string]> = {
   whaleGot: ['You caught all its stardust in one visit', 'Du fanget alt stjernestøvet på ett besøk'],
   // the comet
   comet: ['Comet', 'Komet'],
+  riverSee: ['A river of light! Keep to its middle: it goes faster and faster.', 'En elv av lys! Hold deg i midten, så går det fortere og fortere.'],
   cometSee: ['A comet! Fly into its tail, and climb up to its head!', 'En komet! Fly inn i halen, og klatre opp til hodet!'],
   cometIn: ['The tail pulls you along! Find the way through the ice.', 'Halen drar deg med! Finn veien gjennom isen.'],
   cometHead: ['Calm behind the head! Stay here. It is on its way to the sun.', 'Stille bak hodet! Bli her. Den er på vei mot sola.'],

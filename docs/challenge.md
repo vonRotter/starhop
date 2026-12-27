@@ -201,6 +201,18 @@ had learned the old serpent has something new to learn: the second leap is too l
 players know the exact line of the way ahead, which a person has to read from the lights, so the numbers are likely
 too good.
 
+### The river of light
+
+The way between two planets was flown by the autopilot or straight on, 14 seconds with nothing to do. Now a river runs
+there (`src/game/river.ts`), another one each trip. It takes hold in a second, and then it speeds the ship up for as long as
+it keeps to the middle, from blue to gold; near the edge it only holds, and outside it the speed is soon gone. So the
+better you fly the faster you go, and the faster you go the harder the bends are. The current turns the way you move along
+with it, never the ship. The autopilot takes no notice of it and is as slow as it was, and Extra time makes it wider.
+
+Simulated players (`tests/river.mjs`), 48 trips of each kind, from over one planet to the edge of another: 14.4 seconds with no river (the newcomer
+14.6), 9.5 (9.7) following it, and 11.0 (11.5) flying straight at the planet through whatever they meet of it. A first design
+that parted in a wide blue arm and a narrow gold one with rocks was dropped: both arms took the same 11.3 seconds.
+
 ### The comet
 
 Space had the ring race and nothing else that asked anything. The comet asks for three things, one after another: to
