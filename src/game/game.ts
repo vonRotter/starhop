@@ -3150,6 +3150,8 @@ export class Game {
   /** In the middle of something: the great guests do not come now. */
   private taleBusy(): boolean {
     const T = this.tales;
+    // (digging for a gear, or running after one: the serpent would shove you along)
+    if (T.heaps?.near(this.player.pos)) return true;
     return !!T.walk?.on || (!!T.engine && !T.engine.home && !!this.surface && this.surface.ground(T.engine.pos, this.player.pos) < 14) || (!!T.tass && T.tass.state === 'follow');
   }
 

@@ -283,6 +283,28 @@ for (const [who, run] of [['on foot', true]]) {
   }, run);
   check(c.t !== null && c.went > 8, `the last one rolls off, and a newcomer ${who} gets it in the end`, `${c.t?.toFixed(0)} s, ${c.went.toFixed(0)} m`);
 }
+await go(sand);
+r = await page.evaluate(() => {
+  const w = window.__sh;
+  const at = w.tale().heaps.heaps.find((x) => x.gear === 2).pos;
+  w.putAt(w.along(at, w.world(0, 0), 3));
+  const from = w.me().pos;
+  // it is on its way here, and dives before it arrives
+  w.serpentCome(w.serpentNear(at) - 140);
+  w.sim(12);
+  const moved = Math.hypot(...w.me().pos.map((x, i) => x - from[i]));
+  const gone = w.serpent().state;
+  // and however long you dig, through storm after storm (you stay by the heap), it does not come
+  let came = false;
+  for (let n = 0; n < 400; n++) {
+    w.setAir(1);
+    w.putAt(from);
+    w.sim(1);
+    came ||= w.serpent().state !== 'away';
+  }
+  return { moved, gone, came };
+});
+check(r.gone === 'away' && r.moved < 1 && !r.came, 'the sand serpent keeps away while you dig', JSON.stringify(r));
 await go(made('bloom', 3, false, 4, false));
 check((await tale()).mill && (await tale()).engine.home, 'afterwards the camp has a windmill, and the engine in its ship');
 

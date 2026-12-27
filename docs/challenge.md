@@ -90,6 +90,8 @@ weakest, weakest first, were rewritten; rewards and their order are the same (`s
 | Bolt 1: the ship | Two kinds of things to search for, and the longest flights | Push the runaway ball engine home. When it trembles it is about to jump, away from whoever stands by it | Stand on the wrong side, and it jumps off the wrong way. Bolt can wind it back | The ship is whole and stops smoking |
 | Pip 1: life on Bloom | Three scans, three fruit, nothing to work out | The scans, and Tass, Pip's shy pup: put star fruit down and step back; then walk, not run, to the ship | Too near, and he hides; run, and he sits down. Nothing is lost | Tass lives with Pip, and comes along on the lantern walk |
 
+The whale, the serpent, the giant of the ice and the flock keep away while one of these is going on.
+
 The first quest starts as gently as before: walk, look, scan, gather. The new thing comes last, has no time limit, and
 says why when it does not work. What was gathered before a quest was taken stays in the bag; only Tass eats three star
 fruit. A save from before that had already gathered what the old quest asked is handed in as it was agreed then, with

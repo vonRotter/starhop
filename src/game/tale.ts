@@ -970,6 +970,11 @@ export class Heaps {
     }
   }
 
+  /** At work here: by a gear that is still to be had, or one is rolling. */
+  near(p: THREE.Vector3): boolean {
+    return !!this.roll || this.surf.gears.some((x) => !x.taken && this.surf.ground(x.group.position, p) < 20);
+  }
+
   /** Where the marker for a gear goes: none once you stand among the three heaps. */
   mark(idx: number, p: THREE.Vector3): THREE.Vector3 | null {
     const gear = this.surf.gears.find((x) => x.idx === idx)!;
