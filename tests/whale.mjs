@@ -371,7 +371,10 @@ check(mean(rides.practised) > mean(rides.newcomer) * 1.25, 'practice brings home
 // (in 24 rides each 5 and 9 fell: too few to compare head by head here, but for what they bring home the risk is three times as big)
 const risk = (a) => (100 * fell(a)) / (mean(a) * a.length);
 check(risk(rides.practised) < risk(rides.newcomer) && fell(rides.practised) <= RIDES / 2, 'and makes the same stardust less of a risk', `${fell(rides.practised)} and ${fell(rides.newcomer)} of ${RIDES} fell within 150 s: ${risk(rides.practised).toFixed(1)} and ${risk(rides.newcomer).toFixed(1)} falls for a hundred`);
-check(rides.newcomer.every((g) => g.secs > 15) && mean(rides.newcomer) >= 5, 'and a newcomer still has a good ride', rides.newcomer.map((g) => `${g.secs.toFixed(0)} s`).join(', '));
+// (about one newcomer in a hundred falls at the first breath, measured over 476 rides: "all 28 stay on" failed one time in
+// four by chance. At most two may, and half of them must stay on for a minute and a half)
+const long = rides.newcomer.map((g) => g.secs).sort((a, b) => a - b);
+check(long[2] > 15 && long[RIDES / 2] >= 90 && mean(rides.newcomer) >= 5, 'and a newcomer still has a good ride', rides.newcomer.map((g) => `${g.secs.toFixed(0)} s`).join(', '));
 check(rides.practised.some((g) => g.swarm >= 2), 'when all of it is caught a new swarm comes');
 r = await whale();
 check(r.best >= Math.max(...rides.practised.concat(rides.newcomer).filter((g) => g.fell).map((g) => g.haul)), 'the best ride is remembered', `${r.best}`);

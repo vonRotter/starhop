@@ -600,6 +600,11 @@ try {
       if ((await heaps()).gears.find((x) => x.idx === g.idx).buried && !(await heaps()).rolling) throw new Error(`gear ${g.idx} is still buried`);
       // one of them rolls off first
       await page.evaluate(() => window.__sh.sim(15, () => !window.__sh.tale().heaps.rolling));
+      // (in a sandstorm the wind carries off somebody who only stands there, before they reach for it: let it blow over)
+      await page.evaluate(() => {
+        const w = window.__sh;
+        w.sim(45, () => w.info().storm.phase === 'calm' && w.info().storm.amount < 0.1);
+      });
       await sh('setAir', 1);
       await sh('goNear', 'gear');
       await page.waitForTimeout(150);
