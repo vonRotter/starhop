@@ -83,8 +83,9 @@ r = await page.evaluate(() => {
     return { gain: far - L().far, near };
   };
   const some = (run) => {
-    const all = [0, 1, 2, 3, 4].map(() => go(run));
-    return { gain: all.reduce((n, q) => n + q.gain, 0) / 5, near: Math.min(...all.map((q) => q.near)) };
+    // (one run differs from the next by up to 5 m: with 5 of each the slower came out ahead once in 25 times)
+    const all = Array.from({ length: 20 }, () => go(run));
+    return { gain: all.reduce((n, q) => n + q.gain, 0) / all.length, near: Math.min(...all.map((q) => q.near)) };
   };
   const walk = some(false);
   const run = some(true);
