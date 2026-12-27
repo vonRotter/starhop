@@ -29,28 +29,54 @@ async function go(save) {
 }
 
 step('it is not there before every quest is done');
-for (const [p, b] of [[3, 4], [4, 3], [0, 0]]) {
+for (const [p, b] of [[3, 4], [0, 0]]) {
   await go(made(p, b));
   const f = await feast();
   check(!f.lantern && !f.ended, `Pip ${p} of 4, Bolt ${b} of 4: no lantern`);
 }
+// the lantern walk (Pip's last quest) ends at the lantern: it stands there, but nothing lights it yet
+const walking = made(3, 3);
+walking.npc.pip.acc = true;
+for (const [save, what] of [[made(4, 3), 'Pip 4 of 4, Bolt 3 of 4'], [walking, 'on the lantern walk']]) {
+  await go(save);
+  await sh('goNear', 'lantern');
+  await sh('sim', 0.3);
+  await page.waitForTimeout(300);
+  check(!/lantern/i.test(await text('#prompt')), `${what}: the lantern cannot be lit`, await text('#prompt'));
+  await page.keyboard.press('KeyE');
+  await sh('sim', 0.5);
+  await page.waitForTimeout(300);
+  const f = await feast();
+  check(f.t === null && !f.ended && f.guests === 0, 'and pressing does not begin the feast');
+  check(!/star feast/i.test(await text('#tracker')), 'nor does the tracker speak of a feast', await text('#tracker'));
+}
 
-step("Pip's last quest is handed in, with Bolt's all done");
 const last = made(3, 4, { inv: { crystal: 0, ice: 4, fruit: 4 }, finds: [] });
 last.npc.pip.acc = true;
-await go(last);
-await sh('goNear', 'pip');
-await page.waitForTimeout(400);
-await page.keyboard.press('KeyE');
-await page.waitForTimeout(500);
-await page.click('#dialog button');
-await page.waitForTimeout(400);
-let f = await feast();
-check((await k.info()).quest === 4 && f.lantern, 'the lantern stands by the pad');
-check(!f.ended && f.t === null, 'and nothing begins by itself');
-check(/star feast/i.test(await text('#toast')), 'it is said aloud and in a line', await text('#toast'));
-check(/lantern/.test(await text('#tracker')), 'the tracker says what is left to do', await text('#tracker'));
-check(JSON.stringify(await sh('markers')).includes('🏮'), 'and a marker shows where');
+last.tale = { ...fresh.tale, lamps: [4, 3, 2, 1, 0], guests: ['bouncer', 'waddle', 'scuttle', 'shellby'] };
+// the same quest in a save from when it asked for 4 star fruit and 4 ice, all gathered
+const older = structuredClone(last);
+delete older.tale;
+let f;
+for (const [save, what, left] of [[last, "Pip's last quest is handed in, with Bolt's all done", 4], [older, 'and in an older save, by what it asked then', 0]]) {
+  step(what);
+  await go(save);
+  await sh('goNear', 'pip');
+  await page.waitForTimeout(400);
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(500);
+  await page.click('#dialog button');
+  await page.waitForTimeout(400);
+  f = await feast();
+  const i = await k.info();
+  check(i.quest === 4 && f.lantern, 'the lantern stands by the pad');
+  check(i.inv.fruit === left && i.inv.ice === left, left ? 'nothing is taken out of the bag' : 'the fruit and the ice are handed over', JSON.stringify(i.inv));
+  check(i.hat === 'halo' && (await k.sh('places')).paints.includes('gold'), 'the orbit ring and the gold paint are given');
+  check(!f.ended && f.t === null, 'and nothing begins by itself');
+  check(/star feast/i.test(await text('#toast')), 'it is said aloud and in a line', await text('#toast'));
+  check(/lantern/.test(await text('#tracker')), 'the tracker says what is left to do', await text('#tracker'));
+  check(JSON.stringify(await sh('markers')).includes('🏮'), 'and a marker shows where');
+}
 await page.evaluate(() => window.__sh.save());
 check((await k.saved()).ended === false, 'saved as not ended yet');
 await k.reload();

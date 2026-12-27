@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { t } from '../core/i18n';
-import { NPC_HOME, QUESTS, allDone, currentQuest, questReady, type GameState, type NpcId } from '../game/state';
+import { NPC_HOME, QUESTS, allDone, currentQuest, objectivesOf, questReady, type GameState, type NpcId } from '../game/state';
 import type { ResourceId } from '../game/planets';
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
@@ -93,7 +93,7 @@ export class Hud {
       html += `<h4>${t(q.title)}</h4>`;
       // the work happens on another planet: say how to get there first
       if (q.planet !== 'pebble' && s.where !== q.planet && !questReady(s, npc)) html += `<div class="obj go">🚀 ${t('oFlyTo', { p: t(q.planet) })}</div>`;
-      for (const o of q.objectives(s)) {
+      for (const o of objectivesOf(s, q)) {
         const done = o.have >= o.need;
         html += `<div class="obj${done ? ' done' : ''}">${o.icon} ${t(o.label)} ${o.need > 1 ? `${o.have}/${o.need}` : ''} ${done ? '✓' : ''}</div>`;
       }

@@ -128,9 +128,9 @@ export interface SandStorm {
 
 /** Where Bolt's three gears lie on Dune. */
 const GEAR_SPOTS: [number, number][] = [
-  [-85, 55],
-  [35, 112],
-  [-95, -72],
+  [-34, 40],
+  [44, 66],
+  [-62, -44],
 ];
 
 /** Pebble's craters (map x, z and radius). */
@@ -272,7 +272,8 @@ export class Surface {
   readonly icePatches: { x: number; z: number; r: number; d: THREE.Vector3 }[] = [];
   /** Mesas you can shelter behind (Dune). */
   readonly mesas: { x: number; z: number; r: number; d: THREE.Vector3 }[] = [];
-  readonly gears: { idx: number; group: THREE.Group; taken: boolean }[] = [];
+  /** Bolt's gears; `buried` ones cannot be reached (tale.ts). */
+  readonly gears: { idx: number; group: THREE.Group; taken: boolean; buried?: boolean }[] = [];
   storm: SandStorm | null = null;
   /** Landmarks with echo stones (see places.ts). */
   places: PlaceRt[] = [];
@@ -469,6 +470,8 @@ export class Surface {
   party: Party | null = null;
   /** 0..1: evening on Pebble, wherever you stand (during the feast). */
   evening = 0;
+  /** 0..1: night on Pebble while the guests are led home: dark as in the Glowwood, so that the lamps show (tale.ts). */
+  night = 0;
   /** The camera's right-hand side (world), for things that must stand side by side as you look. */
   readonly viewRight = new THREE.Vector3(1, 0, 0);
   private moon: THREE.Group | null = null;
@@ -1233,6 +1236,7 @@ export class Surface {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });
     this.add(wreck.group, cx - 6, cz + 3, this.height(cx - 6, cz + 3) + 0.8);
+    this.wreck = wreck;
     this.wreckSmoke = this.w(cx - 6, this.height(cx - 6, cz + 3) + 2.5, cz + 3);
     this.solid(cx - 6, cz + 3, 3.2, cy + 2.5, cy - 2);
     const tent = makeTent();
@@ -1687,6 +1691,13 @@ export class Surface {
     this.onSound?.(name, dist);
   }
 
+  private wreck: ReturnType<typeof makeShipModel> | null = null;
+  /** Bolt's engine is back in the ship: no more smoke, and its jets glow (tale.ts). */
+  mendWreck(): void {
+    this.wreckSmoke = null;
+    for (const g of this.wreck?.glows ?? []) g.visible = true;
+  }
+
   /** Water thrown up at direction d. */
   splashAt(d: THREE.Vector3): void {
     this._t.copy(this.globe.c).addScaledVector(d, this.globe.r + Math.max(this.globe.heightAt(d), MARSH_LAKE.level) + 0.2);
@@ -1763,8 +1774,8 @@ export class Surface {
       const flame = mesh(sphereGeo(0.38, 14, 10), basic(0xfff0b0), 0, 1.35, 0);
       flame.scale.y = 1.25;
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffe08a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 }));
-      glow.scale.setScalar(6);
-      glow.position.y = 1.4;
+      glow.scale.setScalar(3.6);
+      glow.position.y = 1.5;
       lit.add(flame, glow);
       lit.visible = false;
       g.add(lit);
@@ -1861,12 +1872,14 @@ export class Surface {
 
   /** Pebble's Glowwood lies in a long dusk: the light dims and the sky turns violet as you walk in. */
   private updateDusk(up: THREE.Vector3): void {
-    const k = Math.max(this.evening, biomeBlend(this.def.id, up).outer);
-    if (Math.abs(k - this.dusk) < 0.002) return;
+    const k = Math.max(this.evening, this.night, biomeBlend(this.def.id, up).outer);
+    if (Math.abs(k - this.dusk) < 0.002 && this.evening === this.eveningWas) return;
     this.dusk = k;
+    this.eveningWas = this.evening;
     // (at the feast the fill light grows instead: the camera sees the guests from their shaded side)
-    this.dim = (this.evening > 0 ? -0.9 : 0.45) * k;
-    this.sun.intensity = lerp(2.2, this.evening > 0 ? 1.7 : 0.8, k);
+    const f = k > 0 ? Math.min(1, this.evening / k) : 0;
+    this.dim = lerp(0.45, -0.9, f) * k;
+    this.sun.intensity = lerp(2.2, lerp(0.8, 1.7, f), k);
     const u = (this.sky.material as THREE.ShaderMaterial).uniforms;
     (u.uTop.value as THREE.Color).copy(this.skyTop).lerp(DUSK_TOP, k);
     (u.uHorizon.value as THREE.Color).copy(this.skyHorizon).lerp(DUSK_HORIZON, k);
@@ -1887,6 +1900,7 @@ export class Surface {
   }
   private blazing = 0;
 
+  private eveningWas = 0;
   /** 0 in daylight, 1 deep in Pebble's Glowwood. */
   private dusk = 0;
   /** How much of the fill light to take away (dusk in the Glowwood, the dark of the cave). */
@@ -1982,7 +1996,7 @@ export class Surface {
     for (const n of this.npcs) if (n.id !== 'pip') n.bean.update(dt, 0, true, 0);
     for (const g of this.gears) {
       const pl = g.group.userData.placed as Placed | undefined;
-      if (!g.taken && pl) g.group.quaternion.setFromAxisAngle(_d.set(0, 1, 0), time * 1.5).premultiply(pl.qup);
+      if (!g.taken && !g.buried && pl) g.group.quaternion.setFromAxisAngle(_d.set(0, 1, 0), time * 1.5).premultiply(pl.qup);
     }
     this.sun.position.copy(focus).addScaledVector(_d.copy(this.sunDir).applyQuaternion(frame), 120);
     this.sun.target.position.copy(focus);

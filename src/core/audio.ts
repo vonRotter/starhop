@@ -269,6 +269,37 @@ export const sfx = {
     tone(160, 0.18, 'square', 0.14, -50);
     tone(700, 0.5, 'sine', 0.12, -300, 0.12);
   },
+  /** Tass: glad (up) or worried (down). */
+  yip: (glad: boolean) => {
+    tone(glad ? 620 : 700, 0.11, 'triangle', 0.24, glad ? 340 : -260);
+    tone(glad ? 760 : 520, 0.13, 'triangle', 0.22, glad ? 420 : -200, 0.14);
+  },
+  munch: () => {
+    for (let i = 0; i < 3; i++) tone(260 + i * 30, 0.07, 'sawtooth', 0.09, -90, i * 0.11);
+    tone(784, 0.2, 'sine', 0.18, 120, 0.36);
+  },
+  dig: () => noise(1.4, 0.18, 900, 350),
+  /** The engine: a hollow bump, a cough that rises, and off. */
+  thud: (power: number) => {
+    tone(130, 0.22, 'triangle', 0.1 + 0.22 * power, -50);
+    noise(0.1, 0.05 + 0.1 * power, 1200, 400);
+  },
+  cough: () => {
+    for (let i = 0; i < 7; i++) tone(95 + i * 16, 0.12, 'sawtooth', 0.12, 30, i * 0.21);
+    tone(180, 1.6, 'sine', 0.12, 700);
+  },
+  kick: () => {
+    noise(0.8, 0.34, 700, 180);
+    tone(240, 0.5, 'sawtooth', 0.16, -170);
+  },
+  sand: () => noise(0.3, 0.1, 1800, 700),
+  /** The way lamps, one note higher for each nearer home. */
+  wayLamp: (n: number) => {
+    const f = [392, 440, 523, 587, 659, 784][Math.min(5, Math.max(0, n))];
+    tone(f, 0.6, 'triangle', 0.24);
+    tone(f * 1.5, 0.8, 'sine', 0.16, 0, 0.12);
+    tone(f * 2, 0.9, 'sine', 0.1, 0, 0.24);
+  },
   lamp: () => {
     tone(523, 0.5, 'sine', 0.16, 130);
     tone(1046, 0.6, 'sine', 0.08, 0, 0.12);

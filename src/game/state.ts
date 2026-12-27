@@ -80,7 +80,27 @@ export interface GameState {
   comet: string[];
   /** The feast lantern has been lit: the game has been finished (ending.ts). */
   ended: boolean;
+  /** How far the stories of Tass, Bolt's engine and the lantern walk have come (tale.ts). */
+  tale: TaleState;
 }
+
+export interface TaleState {
+  /** Star fruit Tass has eaten out of your hand, 0..3, and whether the pup has come aboard your ship. */
+  fed: number;
+  aboard: boolean;
+  /** Where Bolt's engine was left (map x, z on Bloom), and whether it is back in the ship. */
+  engine: [number, number] | null;
+  mended: boolean;
+  /** Pebble's way lamps that burn, and the party guests led home. */
+  lamps: number[];
+  guests: string[];
+  /** Quests an older save had finished gathering for: handed in as they were. */
+  old: string[];
+}
+
+/** How many way lamps there are, and who is lost on the way to the party. */
+export const WAY = 5;
+export const GUESTS = ['bouncer', 'waddle', 'scuttle', 'shellby'] as const;
 
 export function newState(): GameState {
   return {
@@ -124,13 +144,14 @@ export function newState(): GameState {
     flock: [],
     comet: [],
     ended: false,
+    tale: { fed: 0, aboard: false, engine: null, mended: false, lamps: [], guests: [], old: [] },
   };
 }
 
-/** Brings an older save up to the current format (milestone 1 saves are v1). */
 /** Every quest from Pip and from Bolt is done. */
 export const allDone = (s: GameState): boolean => s.npc.pip.i >= QUESTS.pip.length && s.npc.bolt.i >= QUESTS.bolt.length;
 
+/** Brings an older save up to the current format (milestone 1 saves are v1). */
 export function migrate(raw: Record<string, unknown>): GameState | null {
   const base = newState();
   if (raw.v === 1) {
@@ -158,6 +179,7 @@ export function migrate(raw: Record<string, unknown>): GameState | null {
     // (what older saves had done already counts as a best)
     bests: { whale: s.whale?.includes('dust') ? 5 : 0, serpent: s.serpent?.includes('whole') ? 100 : 0, comet: s.comet?.includes('sparks') ? 5 : 0, ...(s.bests ?? {}) },
     song: { ...base.song, ...(s.song ?? {}) },
+    tale: { ...base.tale, ...(s.tale ?? {}) },
   } as GameState;
   // Finished before there was an ending: stays finished, with the lantern already lit.
   if (s.ended === undefined) out.ended = allDone(out);
@@ -167,6 +189,15 @@ export function migrate(raw: Record<string, unknown>): GameState | null {
   if (!s.credit && out.npc.pip.i === 0 && out.npc.pip.acc) {
     const elsewhere = Math.min(3, creatureKinds(out)) - Math.min(3, creatureKindsOn(out, 'bloom'));
     if (elsewhere > 0) out.credit.p1scan = elsewhere;
+  }
+  // Saves from when these quests were errands: whoever had gathered everything hands it in as it
+  // was agreed. Otherwise the new quest goes on with what is already done, and what was gathered
+  // stays in the bag (the fruit is just what Tass likes).
+  if (!s.tale) {
+    for (const npc of Object.keys(QUESTS) as NpcId[]) {
+      const q = currentQuest(out, npc);
+      if (q?.before && out.npc[npc].acc && q.before.objectives(out).every((o) => o.have >= o.need)) out.tale.old.push(q.id);
+    }
   }
   return out;
 }
@@ -248,12 +279,30 @@ export interface QuestDef {
   objectives(s: GameState): Objective[];
   /** Takes the delivered items and hands out the reward. */
   complete(s: GameState): void;
+  /** What the quest asked before it was changed, for a save that had already done it (TaleState.old). */
+  before?: { objectives(s: GameState): Objective[]; thanks: string; pay(s: GameState): void };
+}
+
+/** The quest was finished by its older rules in an older save. */
+const byOld = (s: GameState, q: QuestDef): boolean => !!q.before && s.tale.old.includes(q.id);
+export const objectivesOf = (s: GameState, q: QuestDef): Objective[] => (byOld(s, q) ? q.before!.objectives(s) : q.objectives(s));
+export const thanksOf = (s: GameState, q: QuestDef): string => (byOld(s, q) ? q.before!.thanks : q.thanks);
+/** Hands the quest in: pays what an older save had gathered for it, and gives the reward. */
+export function handIn(s: GameState, q: QuestDef): void {
+  if (byOld(s, q)) {
+    q.before!.pay(s);
+    s.tale.old = s.tale.old.filter((x) => x !== q.id);
+  }
+  q.complete(s);
 }
 
 const take = (s: GameState, r: ResourceId, n: number): void => {
   s.inv[r] = Math.max(0, s.inv[r] - n);
 };
 const have = (s: GameState, r: ResourceId, n: number): number => Math.min(n, s.inv[r]);
+
+/** Only kinds that live on Bloom count (plus what an older save had already counted). */
+const scanBloom = (s: GameState): Objective => ({ icon: '🔍', label: 'oScanKindsBloom', have: Math.min(3, creatureKindsOn(s, 'bloom') + (s.credit.p1scan ?? 0)), need: 3 });
 
 export const QUESTS: Record<NpcId, QuestDef[]> = {
   pip: [
@@ -266,13 +315,17 @@ export const QUESTS: Record<NpcId, QuestDef[]> = {
       thanks: 'pipThanks1',
       reward: 'gearJetpack',
       objectives: (s) => [
-        // only kinds that live on Bloom count (plus what an older save had already counted)
-        { icon: '🔍', label: 'oScanKindsBloom', have: Math.min(3, creatureKindsOn(s, 'bloom') + (s.credit.p1scan ?? 0)), need: 3 },
-        { icon: '⭐', label: 'oFruit', have: have(s, 'fruit', 3), need: 3 },
+        scanBloom(s),
+        { icon: '⭐', label: 'oFeed', have: s.tale.fed, need: 3 },
+        { icon: '🐾', label: 'oTass', have: s.tale.aboard ? 1 : 0, need: 1 },
       ],
       complete: (s) => {
-        take(s, 'fruit', 3);
         s.jetpack = true;
+      },
+      before: {
+        objectives: (s) => [scanBloom(s), { icon: '⭐', label: 'oFruit', have: have(s, 'fruit', 3), need: 3 }],
+        thanks: 'pipThanks1Old',
+        pay: (s) => take(s, 'fruit', 3),
       },
     },
     {
@@ -314,12 +367,21 @@ export const QUESTS: Record<NpcId, QuestDef[]> = {
       thanks: 'pipThanks4',
       reward: 'rewardHalo',
       objectives: (s) => [
-        { icon: '⭐', label: 'oFruit', have: have(s, 'fruit', 4), need: 4 },
-        { icon: '🧊', label: 'oIce', have: have(s, 'ice', 4), need: 4 },
+        { icon: '🏮', label: 'oWay', have: s.tale.lamps.length, need: WAY },
+        { icon: '👣', label: 'oGuests', have: s.tale.guests.length, need: GUESTS.length },
       ],
+      before: {
+        objectives: (s) => [
+          { icon: '⭐', label: 'oFruit', have: have(s, 'fruit', 4), need: 4 },
+          { icon: '🧊', label: 'oIce', have: have(s, 'ice', 4), need: 4 },
+        ],
+        thanks: 'pipThanks4Old',
+        pay: (s) => {
+          take(s, 'fruit', 4);
+          take(s, 'ice', 4);
+        },
+      },
       complete: (s) => {
-        take(s, 'fruit', 4);
-        take(s, 'ice', 4);
         if (!s.hats.includes('halo')) s.hats.push('halo');
         if (!s.paints.includes('gold')) s.paints.push('gold');
         s.hat = 'halo';
@@ -335,13 +397,19 @@ export const QUESTS: Record<NpcId, QuestDef[]> = {
       offer: 'boltQ1',
       thanks: 'boltThanks1',
       reward: 'rewardPlanBoost',
-      objectives: (s) => [
-        { icon: '💎', label: 'oCrystal', have: have(s, 'crystal', 3), need: 3 },
-        { icon: '⭐', label: 'oFruit', have: have(s, 'fruit', 2), need: 2 },
-      ],
+      objectives: (s) => [{ icon: '🔩', label: 'oEngine', have: s.tale.mended ? 1 : 0, need: 1 }],
+      before: {
+        objectives: (s) => [
+          { icon: '💎', label: 'oCrystal', have: have(s, 'crystal', 3), need: 3 },
+          { icon: '⭐', label: 'oFruit', have: have(s, 'fruit', 2), need: 2 },
+        ],
+        thanks: 'boltThanks1Old',
+        pay: (s) => {
+          take(s, 'crystal', 3);
+          take(s, 'fruit', 2);
+        },
+      },
       complete: (s) => {
-        take(s, 'crystal', 3);
-        take(s, 'fruit', 2);
         if (!s.plans.includes('boost')) s.plans.push('boost');
       },
     },
@@ -396,7 +464,7 @@ export const currentQuest = (s: GameState, npc: NpcId): QuestDef | undefined => 
 
 export function questReady(s: GameState, npc: NpcId = 'pip'): boolean {
   const q = currentQuest(s, npc);
-  return !!q && s.npc[npc].acc && q.objectives(s).every((o) => o.have >= o.need);
+  return !!q && s.npc[npc].acc && objectivesOf(s, q).every((o) => o.have >= o.need);
 }
 
 export const questDone = (s: GameState, id: string): boolean => {

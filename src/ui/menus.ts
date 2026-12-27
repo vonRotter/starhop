@@ -5,7 +5,7 @@ import { MINDS } from '../game/behave';
 import { NOTES, songHints, songOf, songPic, type Sign } from '../game/mystery';
 import { TRIALS } from '../game/trials';
 import { LAPS } from '../game/lap';
-import { NPC_HOME, QUESTS, RACE_MEDALS, RECIPES, canAfford, owns, questDone, type GameState, type NpcId, type Recipe } from '../game/state';
+import { NPC_HOME, QUESTS, RACE_MEDALS, RECIPES, canAfford, objectivesOf, owns, questDone, type GameState, type NpcId, type Recipe } from '../game/state';
 
 export type LogTab = 'quests' | 'finds' | 'planets' | 'gear' | 'song';
 
@@ -37,7 +37,7 @@ export function renderLog(s: GameState, tab: LogTab, pics: Record<string, string
           return;
         }
         html += `<div class="qcard${done ? ' done' : ''}"><span class="tag2">${done ? t('questDone') : now ? t('questNow') : ''}</span><h3>${t(q.title)}</h3>`;
-        if (!done) for (const o of q.objectives(s)) html += `<div>${o.icon} ${t(o.label)} ${o.need > 1 ? `${o.have}/${o.need}` : ''} ${o.have >= o.need ? '✓' : ''}</div>`;
+        if (!done) for (const o of objectivesOf(s, q)) html += `<div>${o.icon} ${t(o.label)} ${o.need > 1 ? `${o.have}/${o.need}` : ''} ${o.have >= o.need ? '✓' : ''}</div>`;
         html += `<div>🎁 ${t(q.reward)} · 💬 ${t(`${npc}Name`)} (${t(NPC_HOME[npc])})</div></div>`;
       });
     }

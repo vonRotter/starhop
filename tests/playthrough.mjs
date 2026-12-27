@@ -153,6 +153,33 @@ try {
   await snap('bloom-scanned');
   await gather('fruit', 3);
   i = await info();
+  if (i.ready) throw new Error(`quest 1 is not ready without Tass: ${JSON.stringify(i.objectives)}`);
+
+  step("find Tass, Pip's pup: feed him, and walk him to the ship");
+  const tale = () => sh('tale');
+  for (let n = 1; n <= 3; n++) {
+    let T = (await tale()).tass;
+    // put a fruit down 7 m from him, on the ship's side, and step back until he dares
+    await page.evaluate(([p, home]) => { const w = window.__sh; w.putAt(w.along(p, w.world(...home), 7)); w.lookAt(p); }, [T.pos, [0, 0]]);
+    const had = (await info()).inv.fruit;
+    await page.waitForTimeout(400);
+    if (!/star fruit/.test(await page.textContent('#prompt'))) throw new Error(`no fruit prompt by Tass: ${await page.textContent('#prompt')}`);
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => !!window.__sh.tale().tass.fruit, null, { timeout: 8000 });
+    if ((await info()).inv.fruit !== had - 1) throw new Error('putting the fruit down did not take it out of the bag');
+    if (n < 3 && !(await tale()).tass.crowded) throw new Error('standing by the fruit should keep Tass away');
+    if (n === 1) await snap('tass-crowded');
+    await page.evaluate(() => { const w = window.__sh; const f = w.tale().tass.fruit; w.putAt(w.along(f, w.world(0, 0), 6)); w.lookAt(f); });
+    await page.waitForFunction((n) => window.__sh.tale().tass.fed === n, n, { timeout: 30000 });
+  }
+  await snap('tass-friend');
+  // he follows at a walk: hop ahead of him, a few metres at a time
+  for (let n = 0; n < 60 && !(await tale()).saved.aboard; n++) {
+    await page.evaluate(() => { const w = window.__sh; const T = w.tale().tass; const ship = w.things().ship.pos; if (T.state === 'follow' && w.things().ship.dist > 5.5) w.putAt(w.along(T.pos, ship, 5)); });
+    await page.waitForTimeout(250);
+  }
+  if (!(await tale()).saved.aboard) throw new Error(`Tass did not come aboard: ${JSON.stringify((await tale()).tass)}`);
+  i = await info();
   if (!i.ready) throw new Error(`quest 1 should be ready: ${JSON.stringify(i)}`);
   await snap('bloom-ready');
 
@@ -359,7 +386,7 @@ try {
       return text;
     };
 
-    step('Bolt on Bloom: fix the ship (crystals and star fruit)');
+    step('Bolt on Bloom: push the runaway engine home');
     await sh('visit', 'bloom');
     await waitFor((i) => i.where === 'bloom' && i.mode === 'foot', 'on Bloom');
 
@@ -368,8 +395,34 @@ try {
     await talkTo('bolt');
     i = await info();
     if (!i.bolt.acc || i.bolt.i !== 0) throw new Error(`Bolt quest not accepted: ${JSON.stringify(i)}`);
+    // (gathering still works, but does not hand this one in)
     await gather('crystal', 1);
-    await gather('fruit', 2);
+    await gather('fruit', 1);
+    if ((await info()).bolt.ready) throw new Error('crystals and fruit should not mend the ship');
+    const engine = async () => (await sh('tale')).engine;
+    const e0b = await engine();
+    if (e0b.home || e0b.left < 40) throw new Error(`the engine should lie far off: ${JSON.stringify(e0b)}`);
+    // from behind it, with real keys, a push moves it towards the ship
+    await page.evaluate((e) => { const w = window.__sh; w.putAt(w.along(e.pos, e.goal, -3)); w.lookAt(e.pos); }, e0b);
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction((l) => window.__sh.tale().engine.left < l - 2, e0b.left, { timeout: 30000 });
+    await page.keyboard.up('KeyW');
+    await snap('engine-push');
+    // the rest of the way: always from behind, whoever steers
+    await page.evaluate(() => {
+      const w = window.__sh;
+      w.bot(() => {
+        const e = w.tale().engine;
+        const back = w.along(e.pos, e.goal, -2.4);
+        const d = Math.hypot(...back.map((v, i) => v - w.me().pos[i]));
+        if (e.tremble > 0 || d > 2.6) { if (d > 1) w.putAt(back); return {}; }
+        return { to: e.goal, run: true };
+      });
+      w.sim(90, () => w.tale().engine.home);
+      w.bot(null);
+    });
+    if (!(await engine()).home) throw new Error(`the engine did not get home: ${JSON.stringify(await engine())}`);
+    await snap('engine-home');
     await waitFor((i) => i.bolt.ready, 'Bolt quest 1 ready', 5000);
     await talkTo('bolt');
     await page.waitForSelector('#dialog.visible', { timeout: 5000 });
@@ -522,6 +575,33 @@ try {
     for (let k = 0; k < 3; k++) {
       await sh('setAir', 1);
       if (!(await sh('goNear', 'gear'))) throw new Error(`gear ${k + 1} missing`);
+      const heaps = async () => (await sh('tale')).heaps;
+      const g = (await heaps()).gears.find((x) => !x.taken);
+      if (!g.buried) throw new Error(`gear ${g.idx} should lie under the sand: ${JSON.stringify(g)}`);
+      // under the sand it cannot be picked up
+      await page.keyboard.press('KeyE');
+      await page.waitForTimeout(400);
+      if ((await info()).gears.length !== k) throw new Error('a buried gear was picked up');
+      if (k === 0) await snap('gear-heap');
+      // the jetpack over the heap blows the sand away
+      await page.evaluate((idx) => {
+        const w = window.__sh;
+        const open = () => w.tale().heaps.heaps.find((h) => h.gear === idx && h.what === 'gear').open;
+        const at = w.tale().heaps.heaps.find((h) => h.gear === idx && h.what === 'gear').pos;
+        for (let n = 0; n < 6 && !open(); n++) {
+          w.putAt(w.along(at, w.world(0, 0), 1.2));
+          w.sim(1.5); // breath for the jetpack
+          let t = 0;
+          w.bot(() => ({ jump: (t += 1 / 60) > 0.1 && w.me().fuel > 0.02 }));
+          w.sim(4, open);
+          w.bot(null);
+        }
+      }, g.idx);
+      if ((await heaps()).gears.find((x) => x.idx === g.idx).buried && !(await heaps()).rolling) throw new Error(`gear ${g.idx} is still buried`);
+      // one of them rolls off first
+      await page.evaluate(() => window.__sh.sim(15, () => !window.__sh.tale().heaps.rolling));
+      await sh('setAir', 1);
+      await sh('goNear', 'gear');
       await page.waitForTimeout(150);
       if (k === 0) await snap('gear');
       await page.keyboard.press('KeyE');
@@ -563,10 +643,39 @@ try {
 
     await checkNodes('pebble');
     await talkTo('pip');
+    // what it asked before does not hand it in any more
     await sh('give', 'fruit', 4);
     await sh('give', 'ice', 4);
-    await waitFor((i) => i.ready, 'party quest ready', 5000);
+    await page.waitForTimeout(400);
+    if ((await info()).ready) throw new Error('fruit and ice should not finish the star party');
+    const walk = async () => (await sh('tale')).walk;
+    let w = await walk();
+    if (w.lamps.length !== 5 || w.lamps.some((l) => l.lit) || w.guests.some((g) => g.state !== 'camp')) throw new Error(`the walk should start dark: ${JSON.stringify(w)}`);
+    // the flame from a woken lamp of the Glowwood, then home from lamp to lamp with the guests
+    await page.evaluate(() => { const s = window.__sh; const c = s.tale().walk.camp; const l = s.lamps().map((x) => x.pos).sort((a, b) => Math.hypot(...a.map((v, i) => v - c[i])) - Math.hypot(...b.map((v, i) => v - c[i])))[0]; s.putAt(s.along(l, c, 1.8)); s.lookAt(l); });
+    await page.waitForTimeout(400);
+    await page.keyboard.press('KeyE');
+    await page.waitForFunction(() => window.__sh.tale().walk.flame > 0.9, null, { timeout: 15000 });
+    await snap('party-flame');
+    await page.evaluate(() => {
+      const s = window.__sh;
+      const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      s.bot(() => {
+        const w = s.tale().walk;
+        if (w.wind !== 'calm') return {};
+        const sad = w.guests.find((g) => g.state === 'camp' || g.state === 'sit');
+        const to = sad ? sad.pos : w.next;
+        return { to: len(to, s.me().pos) > 2 ? to : undefined };
+      });
+      s.sim(120, () => s.info().ready);
+      s.bot(null);
+    });
+    w = await walk();
+    if (!(await info()).ready || w.lamps.some((l) => !l.lit) || w.guests.some((g) => g.state !== 'home')) throw new Error(`the guests did not get home: ${JSON.stringify(w)}`);
+    await snap('party-home');
+    const bag = (await info()).inv;
     await talkTo('pip');
+    if ((await info()).inv.fruit !== bag.fruit || (await info()).inv.ice !== bag.ice) throw new Error('nothing should be taken for the star party');
     i = await info();
     if (i.quest !== 4 || i.hat !== 'halo') throw new Error(`Pip quest 4 not done: ${JSON.stringify(i)}`);
     await sh('useItem', 'paint:gold');

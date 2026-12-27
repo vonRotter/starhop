@@ -141,6 +141,11 @@ export class Party {
     this.bulbs.visible = on;
   }
 
+  /** Only the strings of lights: everyone has found the way, and the big lantern waits. */
+  strings(on: boolean): void {
+    this.bulbs.visible = on;
+  }
+
   /** The guests arrive: Pip, Bolt, and up to nine of the kinds of creatures you have found. */
   begin(finds: readonly string[]): void {
     this.clear();

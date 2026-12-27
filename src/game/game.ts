@@ -42,6 +42,7 @@ import {
   currentQuest,
   owns,
   questActive,
+  questDone,
   type NpcId,
   type HatId,
   type PaintId,
@@ -51,8 +52,13 @@ import {
   questReady,
   saveSetting,
   saveState,
+  GUESTS,
   type GameState,
+  handIn,
+  objectivesOf,
+  thanksOf,
 } from './state';
+import { Engine, Heaps, Mill, Tass, Walk, windLeft, type TaleSees } from './tale';
 import { doneIn, tellIsland } from './island';
 
 type Mode = 'title' | 'space' | 'air' | 'foot';
@@ -830,6 +836,7 @@ export class Game {
       detail: this.quality !== 'low',
       song: s.song,
     });
+    this.tales = { tass: null, engine: null, heaps: null, mill: null, walk: null };
     if (allDone(s)) surf.addParty(s.ended);
     this.lookedAway = false;
     this.air = 1;
@@ -884,6 +891,38 @@ export class Game {
       this.ship.syncTransform();
       this.landed(false);
     }
+    this.syncTales();
+  }
+
+  /** The stories that go on here (tale.ts). */
+  private tales: { tass: Tass | null; engine: Engine | null; heaps: Heaps | null; mill: Mill | null; walk: Walk | null } = { tass: null, engine: null, heaps: null, mill: null, walk: null };
+
+  /** Puts what the quests have come to in the world: on arrival, and when one is taken or handed in. */
+  private syncTales(): void {
+    const surf = this.surface;
+    if (!surf) return;
+    const s = this.state;
+    const T = this.tales;
+    const old = (id: string): boolean => s.tale.old.includes(id);
+    if (surf.def.id === 'bloom') {
+      if (questActive(s, 'p1') && !old('p1') && !s.tale.aboard) T.tass ??= new Tass(surf, s.tale.fed, 'lost');
+      if (questDone(s, 'b1') || (questActive(s, 'b1') && !old('b1'))) T.engine ??= new Engine(surf, s.tale.engine, s.tale.mended || questDone(s, 'b1'));
+      if (questDone(s, 'b1') && !T.engine!.home) T.engine!.finish();
+      if (questDone(s, 'b4')) T.mill ??= new Mill(surf);
+    } else if (surf.def.id === 'pebble') {
+      // fresh off the ship he runs to Pip; from then on he lives there
+      if (questDone(s, 'p1') || s.tale.aboard) T.tass ??= new Tass(surf, 3, 'home', questDone(s, 'p1') ? null : this.ship.pos);
+      const on = questActive(s, 'p4') && !old('p4');
+      if (on || questDone(s, 'p4')) {
+        if (T.walk?.on && !on) T.walk.rest();
+        T.walk ??= new Walk(surf, on ? s.tale.lamps : [0, 1, 2, 3, 4], s.tale.guests, on, on || !s.ended);
+        // the lantern waits there from the start of the walk; once everyone is home its strings of lights burn
+        if (!s.ended) {
+          surf.addParty(false);
+          surf.party?.strings(!on || s.tale.guests.length >= GUESTS.length);
+        }
+      }
+    } else if (surf.def.id === 'dune' && surf.gears.length) T.heaps ??= new Heaps(surf);
   }
 
   /** A landing spot (world point of the ship's centre) near map point (x, z), not inside a rock or tree. */
@@ -1050,10 +1089,17 @@ export class Game {
         this.stepSerpent(dt);
         this.stepDeep(dt);
         this.stepFlock(dt);
+        this.stepTales(dt);
         this.stepTrials(dt);
         this.stepLap(dt);
         const e = this.surface.song?.update(dt, this.time, { foot: this.mode === 'foot', pos: this.player.pos, noise: this.noise });
         if (e) this.songEvent(e);
+      }
+      if (!this.feast && this.surface) {
+        const want = this.eveningFor();
+        const e = this.surface.night;
+        if (e !== want) this.surface.night = Math.abs(want - e) < 0.01 ? want : e + (want - e) * Math.min(1, dt * 0.7);
+        this.surface.evening = 0;
       }
       if (res.chime >= 0 && this.mode === 'foot') sfx.chime(res.chime);
       // the things in places finish what they are doing, even if you take off meanwhile
@@ -2102,6 +2148,7 @@ export class Game {
       this.bean.squash(1.3);
       sfx.jump();
     }
+    this.jetFor -= dt;
     p.jetting = false;
     const jet = surf.trials.jet(p.pos);
     const noJet = s.jetpack && !p.onGround && f.jumpHeld && jet === 'off';
@@ -2109,6 +2156,7 @@ export class Game {
       p.vy += 40 * dt;
       p.jetFuel = Math.max(0, p.jetFuel - dt / (s.upgrades.includes('superjet') && jet !== 'small' ? 4.8 : 2.4));
       p.jetting = true;
+      this.jetFor = 0.25; // (at full speed it burns in bursts)
       if (Math.random() < 0.6) {
         _v.copy(p.pos).add(this.wv(-Math.sin(this.bean.yaw) * 0.6, 0.3, -Math.cos(this.bean.yaw) * 0.6, _v2));
         surf.fx.emit(_v, _v2.set(rand(-1, 1), -6, rand(-1, 1)), 0xffb347, 1.3, 0.5, { grow: 1 });
@@ -2557,7 +2605,7 @@ export class Game {
     const s = this.state;
     const foot = this.mode === 'foot';
     if (!foot) this.aboard = false;
-    const busy = surf.lap.running || !!surf.trials.now || !!this.feast;
+    const busy = surf.lap.running || !!surf.trials.now || !!this.feast || this.taleBusy();
     const evs = whale.update(dt, this.time, { foot, pos: foot ? p.pos : this.ship.pos, aboard: this.aboard, busy, grounded: p.onGround, jumped: foot && !this.board.on && this.hit('jump'), slow: this.extraTime ? 1.7 : 1 });
     if (this.aboard) {
       this.hud.status(`✨ ${whale.haul}${s.bests.whale ? ` · ${t('best')} ${Math.max(s.bests.whale, whale.haul)}` : ''}`);
@@ -2680,7 +2728,7 @@ export class Game {
     const p = this.player;
     const s = this.state;
     const foot = this.mode === 'foot';
-    const busy = surf.lap.running || !!surf.trials.now || !!this.feast;
+    const busy = surf.lap.running || !!surf.trials.now || !!this.feast || this.taleBusy();
     snake.best = s.bests.serpent / 100;
     const evs = snake.update(dt, this.time, { pos: foot ? p.pos : this.ship.pos, riding: foot && this.board.on, busy, ship: this.ship.pos });
     if (snake.state === 'away') return;
@@ -2790,7 +2838,7 @@ export class Game {
     const p = this.player;
     const s = this.state;
     const foot = this.mode === 'foot';
-    const busy = surf.lap.running || !!surf.trials.now || !!this.feast || this.inCave;
+    const busy = surf.lap.running || !!surf.trials.now || !!this.feast || this.taleBusy() || this.inCave;
     const evs = deep.update(dt, this.time, { pos: foot ? p.pos : this.ship.pos, foot, busy, ship: this.ship.pos, look: this.wv(Math.sin(this.footYaw), 0, Math.cos(this.footYaw), new THREE.Vector3()), slow: this.extraTime ? 1.7 : 1 });
     // down on the ice (`fall` still holds the speed from the step before)
     if (foot && this.fall.air && p.onGround) evs.push(...deep.hit(p.pos, this.fall.v));
@@ -2886,7 +2934,7 @@ export class Game {
     const s = this.state;
     const foot = this.mode === 'foot';
     if (!foot) this.aboard = false;
-    const busy = surf.lap.running || !!surf.trials.now || !!this.feast || this.inCave;
+    const busy = surf.lap.running || !!surf.trials.now || !!this.feast || this.taleBusy() || this.inCave;
     const evs = flock.update(dt, this.time, { pos: foot ? p.pos : this.ship.pos, foot, busy, noise: this.board.on ? 3 : this.noise, slow: this.extraTime ? 1.7 : 1 });
     if (flock.state === 'away') {
       this.aboard = false;
@@ -2955,6 +3003,170 @@ export class Game {
         }
       }
     }
+  }
+
+  private readonly taleSees: TaleSees = { pos: new THREE.Vector3(), foot: false, vel: new THREE.Vector3(), noise: 0, slow: 1, ship: null };
+  private toldTale = new Set<string>();
+  private jetFor = 0;
+
+  /** Tass, Bolt's engine, the gears in the sand and the lantern walk (tale.ts). */
+  private stepTales(dt: number): void {
+    const surf = this.surface!;
+    const T = this.tales;
+    if (!T.tass && !T.engine && !T.heaps && !T.mill && !T.walk) return;
+    const s = this.state;
+    const p = this.player;
+    const foot = this.mode === 'foot';
+    const see = this.taleSees;
+    see.pos.copy(foot ? p.pos : this.ship.pos);
+    see.foot = foot;
+    this.wv(p.vx, 0, p.vz, see.vel);
+    if (!foot) see.vel.set(0, 0, 0);
+    see.noise = this.board.on ? Math.max(2, this.noise) : this.noise;
+    see.slow = this.extraTime ? 1.7 : 1;
+    see.ship = this.ship.landed ? this.ship.pos : null;
+    const tell = (key: string, secs = 3.5, icon = '', vars: Record<string, string | number> = {}): void => {
+      this.hud.toast(`${icon ? `${icon} ` : ''}${t(key, vars)}`, secs);
+      say(t(key, vars));
+    };
+    /** Said once in a visit to the game. */
+    const once = (key: string, secs = 5, icon = ''): void => {
+      if (this.toldTale.has(key)) return;
+      this.toldTale.add(key);
+      tell(key, secs, icon);
+    };
+    if (T.tass) {
+      const tass = T.tass;
+      if (T.walk?.on && foot) tass.goal = T.walk.lead(p.pos);
+      else tass.goal = null;
+      if (tass.crowded) this.cue = { html: `🐾 ${t('tassRoom')}`, tone: 'say' };
+      for (const e of tass.update(dt, this.time, see)) {
+        if (e.kind === 'see') tell(s.inv.fruit > 0 ? 'tassSee' : 'tassSeeNone', 5, '🐾');
+        else if (e.kind === 'scared') {
+          sfx.yip(false);
+          tell('tassScared', 2.5, '🐾');
+        } else if (e.kind === 'eat') {
+          sfx.munch();
+          s.tale.fed = Math.max(s.tale.fed, e.n);
+          this.save();
+        } else if (e.kind === 'friend') {
+          sfx.yip(true);
+          tell('tassFriend', 5, '🧡');
+        } else if (e.kind === 'wait') {
+          sfx.yip(false);
+          tell('tassWait', 3.5, '🐾');
+        } else if (e.kind === 'again' || e.kind === 'hello') sfx.yip(true);
+        else if (e.kind === 'dig') sfx.dig();
+        else if (e.kind === 'spanner') {
+          sfx.pickup();
+          tell('tassSpanner', 4, '🔧');
+        } else if (e.kind === 'aboard') {
+          sfx.yip(true);
+          s.tale.aboard = true;
+          if (!questReady(s)) tell('tassAboard', 3.5, '🐾');
+          this.save();
+        }
+      }
+    }
+    if (T.engine) {
+      const eng = T.engine;
+      if (foot) {
+        eng.keep(p.pos);
+        this.bean.group.position.copy(p.pos);
+      }
+      const evs = eng.update(this.fade ? 0 : dt, see);
+      if (eng.tremble > 0) this.cue = { html: `💨 ${t('engineCue')}`, tone: 'warn', left: eng.tremble / 1.7 };
+      if (!eng.home) this.engineAt(eng);
+      for (const e of evs) {
+        if (e.kind === 'near') once('engineNear', 5, '🔩');
+        else if (e.kind === 'bump') sfx.thud(e.power);
+        else if (e.kind === 'cough') sfx.cough();
+        else if (e.kind === 'kick') {
+          sfx.kick();
+          if (foot && surf.ground(eng.pos, p.pos) < 12) this.shake = Math.max(this.shake, 0.3);
+        } else {
+          sfx.medal();
+          s.tale.mended = true;
+          s.tale.engine = null;
+          tell('engineHome', 4, '🔩');
+          this.save();
+        }
+      }
+    }
+    T.mill?.update(this.time);
+    if (T.heaps) {
+      const evs = T.heaps.update(this.fade ? 0 : dt, this.time, see, foot && (p.jetting || (this.jetFor > 0 && !p.onGround)));
+      if (T.heaps.blowing && Math.random() < dt * 9) sfx.sand();
+      for (const e of evs) {
+        if (e.kind === 'near') once('heapNear', 5, '🚀');
+        else if (e.kind === 'clear') sfx.discover();
+        else if (e.kind === 'sleeper') {
+          sfx.yip(false);
+          tell('heapSleeper', 3, '🦀');
+        } else if (e.kind === 'boot') {
+          sfx.pop();
+          tell('heapBoot', 3, '🥾');
+        } else if (e.kind === 'rolls') {
+          sfx.kick();
+          tell('heapRolls', 3.5, '⚙️');
+        } else sfx.bump();
+      }
+    }
+    const walk = T.walk;
+    if (!walk) return;
+    walk.show(!this.feast);
+    for (const e of walk.update(this.fade ? 0 : dt, this.time, see, surf.viewRight)) {
+      if (e.kind === 'camp') tell('walkCamp', 5.5, '🏮');
+      else if (e.kind === 'catch') {
+        sfx.lamp();
+        once('walkCatch', 5, '🏮');
+      } else if (e.kind === 'lamp') {
+        sfx.wayLamp(5 - e.n);
+        if (!s.tale.lamps.includes(e.n)) s.tale.lamps.push(e.n);
+        this.save();
+      } else if (e.kind === 'low') sfx.lowAir();
+      else if (e.kind === 'out') {
+        sfx.puff();
+        tell('walkOut', 3, '🌑');
+      } else if (e.kind === 'warn') sfx.wind();
+      else if (e.kind === 'left') {
+        sfx.yip(false);
+        if (e.n < 4) tell('walkLeft', 3, '👣');
+      } else if (e.kind === 'home') {
+        sfx.littleHome(e.n + 4);
+        const id = walk.guests.filter((x) => x.state === 'home').map((x) => x.id);
+        s.tale.guests = id;
+        this.save();
+      } else if (e.kind === 'all') {
+        sfx.medal();
+        surf.party?.strings(true);
+      }
+    }
+    if (!walk.on) return;
+    if (walk.wind.phase !== 'calm' && walk.flame > 0 && foot) this.cue = { html: `🌬 ${t('walkWind')}`, tone: this.noise > 0 ? 'warn' : 'go', left: walk.wind.phase === 'warn' ? windLeft(walk, see.slow) : 0 };
+    if (walk.flame > 0 && walk.left > 0) this.hud.status(`${walk.flame < 0.35 ? '!' : ''}🔥 ${Math.ceil(walk.flame * 100)} %   👣 ${walk.withYou}/${walk.left}`);
+  }
+
+  /** In the middle of something: the great guests do not come now. */
+  private taleBusy(): boolean {
+    const T = this.tales;
+    return !!T.walk?.on || (!!T.engine && !T.engine.home && !!this.surface && this.surface.ground(T.engine.pos, this.player.pos) < 14) || (!!T.tass && T.tass.state === 'follow');
+  }
+
+  /** Where the engine lies, for the save. */
+  private engineAt(e: Engine): void {
+    if (e.speed > 0.4) return;
+    const m = this.surface!.globe.toMap(e.pos, _v);
+    this.state.tale.engine = [Math.round(m.x * 10) / 10, Math.round(m.z * 10) / 10];
+  }
+
+  /** Evening comes to Pebble with the lantern walk, and stays until the feast is over. */
+  private eveningFor(): number {
+    const s = this.state;
+    const T = this.tales;
+    if (!T.walk || s.ended) return 0;
+    if (T.walk.on) return T.walk.flame > 0 || s.tale.lamps.length ? 0.85 : 0.35;
+    return allDone(s) ? 0.7 : 0;
   }
 
   private lapEvent(e: LapEvent): void {
@@ -3220,14 +3432,15 @@ export class Game {
     const onStand = !s.board && surf.boardStand && near(surf.boardStand.pos, 3) ? surf.boardStand : null;
     const npc = surf.npcs.find((n) => near(n.pos, 3.4));
     const geyser = questActive(s, 'b2') ? surf.geysers.findIndex((g, gi) => !s.sensors.includes(gi) && surf.globe.arc(g.d, pd) < 2.2) : -1;
-    const gear = surf.gears.find((g) => !g.taken && near(g.group.position, 2.8));
+    const gear = surf.gears.find((g) => !g.taken && !g.buried && near(g.group.position, 2.8));
     // the echo stone of a place: in reach, or (when it sits up high) right below it
     const echo = surf.places.find((pl) => near(pl.stonePos, 2.8) || (pl.def.high && !s.echoes.includes(pl.def.id) && surf.ground(pl.stonePos, p.pos) < 4 && pa < surf.alt(pl.stonePos) - 2));
     // a thing to use in a place (telescope, the giant's ice, the sun disc, the old lander); the nearer of it and an echo stone wins
     const thing = surf.uses.find((u) => near(u.pos, u.r));
     const useThing = !!thing && (!echo || surf.ground(thing.pos, p.pos) < surf.ground(echo.stonePos, p.pos));
     if (geyser < 0) this.sensorProgress = 0;
-    if (surf.party && near(surf.party.pos, 3)) {
+    const tass = this.tales.tass;
+    if (surf.party && allDone(s) && near(surf.party.pos, 3)) {
       prompt = `${use}${t(s.ended ? 'pFeastAgain' : 'pFeast')} 🏮`;
       if (pressed) return this.startFeast();
     } else if (npc) {
@@ -3236,6 +3449,18 @@ export class Game {
     } else if (onStand) {
       prompt = `${use}${t('pBoard')} 🛹`;
       if (pressed) this.takeBoard();
+    } else if (tass && s.inv.fruit > 0 && !this.swimming && tass.wants(p.pos) && !surf.resources.some((r) => !r.done && near(r.group.position, 3))) {
+      prompt = `${use}${t('pFruit')} ⭐`;
+      if (pressed) {
+        s.inv.fruit -= 1;
+        this.hud.inventory(s, 'fruit');
+        // a step ahead of you, on his side
+        const g = surf.globe;
+        const at = g.step(pd, g.towards(pd, g.up(tass.pos, _v), _v3), 1.1, _v2);
+        tass.put(_v.copy(g.c).addScaledVector(at, g.r));
+        sfx.drop();
+        this.save();
+      }
     } else if (surf.bench && near(surf.bench, 3.2)) {
       prompt = `${use}${t('pBench')} 🔧`;
       if (pressed) return this.openCraft();
@@ -3722,6 +3947,7 @@ export class Game {
     const surf = this.surface!;
     f.t += dt;
     surf.evening = Math.min(1, f.t / 4);
+    surf.night = Math.min(surf.night, 1 - surf.evening);
     surf.party!.update(dt, this.time, f.t);
     if (surf.party!.bang) sfx.burst();
     const cap = captions(this.state)[f.next];
@@ -3761,7 +3987,6 @@ export class Game {
     this.feast = null;
     const surf = this.surface;
     if (surf) {
-      surf.evening = 0;
       surf.party?.clear();
       if (surf.pip) surf.pip.group.visible = true;
     }
@@ -3916,6 +4141,7 @@ export class Game {
               this.closeOverlay();
               this.hud.toast(t('questNew'));
               sfx.quest();
+              this.syncTales();
               this.save();
             },
           },
@@ -3926,15 +4152,16 @@ export class Game {
     }
     if (questReady(s, npc)) {
       this.dialog(
-        t(q.thanks),
+        t(thanksOf(s, q)),
         `🎁 <b>${t(q.reward)}</b>`,
         [
           {
             label: t('yay'),
             action: () => {
-              q.complete(s);
+              handIn(s, q);
               st.i += 1;
               st.acc = false;
+              this.syncTales();
               this.npcReady[npc] = false;
               sfx.quest();
               this.applyGear();
@@ -3956,8 +4183,22 @@ export class Game {
       );
       return;
     }
-    const objs = q.objectives(s).map((o) => `${o.icon} ${t(o.label)} ${o.need > 1 ? `${o.have}/${o.need}` : ''}${o.have >= o.need ? ' ✓' : ''}`).join('<br>');
-    this.dialog(t(`${npc}Busy`), objs, [close], npc);
+    const objs = objectivesOf(s, q).map((o) => `${o.icon} ${t(o.label)} ${o.need > 1 ? `${o.have}/${o.need}` : ''}${o.have >= o.need ? ' ✓' : ''}`).join('<br>');
+    const eng = this.tales.engine;
+    if (npc === 'bolt' && q.id === 'b1' && eng && !eng.home) {
+      // stuck somewhere? he can wind it back to where it lay
+      const wind = {
+        label: `↩ ${t('engineWind')}`,
+        action: () => {
+          eng.reset();
+          sfx.whoosh();
+          this.closeOverlay();
+        },
+      };
+      return this.dialog(t('boltBusy1'), objs, [close, wind], npc);
+    }
+    const hint = q.id === 'p1' ? 'pipBusy1' : q.id === 'b4' ? 'boltBusy4' : q.id === 'p4' ? 'pipBusy4' : `${npc}Busy`;
+    this.dialog(t(s.tale.old.includes(q.id) ? `${npc}Busy` : hint), objs, [close], npc);
   }
 
   private checkQuest(): void {
@@ -4095,11 +4336,30 @@ export class Game {
         if (n.pos.distanceTo(pp) > 6) markers.push({ pos: lift(n.pos, 3.2), label: t(`${n.id}Name`), sub: '💬', color: n.id === 'pip' ? '#ff8c42' : '#3ddc97', target: !!q && (!s.npc[n.id].acc || questReady(s, n.id)) && !q.blocked?.(s) });
       }
       const lamp = surf.party?.pos.distanceTo(pp) ?? 0;
-      if (lamp > 6 && (!s.ended || lamp < 60)) markers.push({ pos: lift(surf.party!.pos, 6), label: '🏮', color: '#ffb347', target: !s.ended });
+      if (surf.party && allDone(s) && lamp > 6 && (!s.ended || lamp < 60)) markers.push({ pos: lift(surf.party!.pos, 6), label: '🏮', color: '#ffb347', target: !s.ended });
       markers.push(...this.trialMarks(), ...this.lapMarks(), ...this.visitMarks());
       if (!s.board && surf.boardStand && surf.boardStand.pos.distanceTo(pp) > 5) markers.push({ pos: lift(surf.boardStand.pos, 2.6), label: '🛹', color: '#ff5d73' });
       if (surf.bench && surf.bench.distanceTo(pp) > 5 && surf.bench.distanceTo(pp) < 40) markers.push({ pos: lift(surf.bench, 2.6), label: '🔧', color: '#ffc93c' });
-      for (const g of surf.gears) if (!g.taken) markers.push({ pos: lift(g.group.position, 2.2), label: '⚙️', sub: `${Math.round(g.group.position.distanceTo(pp))} m`, color: '#ffd23f', target: true });
+      const T = this.tales;
+      if (T.tass && surf.def.id === 'bloom' && !s.tale.aboard) {
+        const d = surf.ground(T.tass.pos, pp);
+        if (d > 9) markers.push({ pos: lift(T.tass.pos, 2.4), label: '🐾', sub: `${Math.round(d)} m`, color: '#ff8c42', target: s.tale.fed >= 3 || s.inv.fruit > 0 });
+      }
+      if (T.engine && !T.engine.home) {
+        const d = surf.ground(T.engine.pos, pp);
+        if (d > 7) markers.push({ pos: lift(T.engine.pos, 2.4), label: '🔩', sub: `${Math.round(d)} m`, color: '#3ddc97', target: true });
+        else markers.push({ pos: lift(T.engine.goal, 5), label: '🏠', sub: `${Math.round(T.engine.left)} m`, color: '#3ddc97', target: true });
+      }
+      if (T.walk?.on && T.walk.left > 0) {
+        const at = T.walk.lead(pp);
+        const d = surf.ground(at, pp);
+        const sad = T.walk.flame > 0 && T.walk.guests.some((x) => x.state !== 'home' && x.state !== 'with');
+        if (d > 4) markers.push({ pos: lift(at, 3.6), label: T.walk.flame > 0 && sad ? '👣' : '🏮', sub: `${Math.round(d)} m`, color: '#ffb347', target: true });
+      }
+      for (const g of surf.gears) {
+        const at = g.taken ? null : (T.heaps?.mark(g.idx, pp) ?? null);
+        if (at) markers.push({ pos: lift(at, g.buried ? 3.6 : 2.2), label: '⚙️', sub: `${Math.round(at.distanceTo(pp))} m`, color: '#ffd23f', target: true });
+      }
       const pd = surf.up(pp);
       if (questActive(s, 'b2')) {
         // the three nearest geysers without a sensor
@@ -4271,7 +4531,10 @@ export class Game {
         jetpack: this.state.jetpack,
         hyperdrive: this.state.hyperdrive,
         /** The current quest's objectives per helper (label key, count, need). */
-        objectives: Object.fromEntries((Object.keys(QUESTS) as NpcId[]).map((n) => [n, currentQuest(this.state, n)?.objectives(this.state).map((o) => ({ label: o.label, have: o.have, need: o.need })) ?? []])),
+        objectives: Object.fromEntries((Object.keys(QUESTS) as NpcId[]).map((n) => {
+          const q = currentQuest(this.state, n);
+          return [n, q ? objectivesOf(this.state, q).map((o) => ({ label: o.label, have: o.have, need: o.need })) : []];
+        })),
         credit: { ...this.state.credit },
         scope: this.scope ? SIGHTS[this.scope.i] : null,
       }),
@@ -4872,6 +5135,27 @@ export class Game {
         surf.globe.setAlt(p, surf.groundAtP(p, surf.inCave(p, surf.alt(p) + 0.5) ? surf.alt(p) + 0.5 : 500));
         this.player.vx = this.player.vz = this.player.vy = 0;
         this.carryFrame(p);
+      },
+      /** What stands and lies here, as a player sees it: things to collect, creatures, helpers, gears, the probe, and the ship. */
+      things: () => {
+        const surf = this.surface;
+        if (!surf) return null;
+        const far = (o: THREE.Vector3): number => surf.ground(o, this.player.pos);
+        return {
+          resources: surf.resources.filter((r) => !r.done).map((r) => ({ kind: r.kind, pos: r.group.position.toArray(), dist: far(r.group.position), up: surf.alt(r.group.position) - surf.heightUnder(r.group.position) })),
+          creatures: surf.creatures.filter((c) => c.kind === 'creature' && !c.cave).map((c) => ({ uid: c.uid, species: c.species, pos: c.obj.position.toArray(), dist: far(c.obj.position) })),
+          npcs: Object.fromEntries(surf.npcs.map((n) => [n.id, n.pos.toArray()])),
+          gears: surf.gears.filter((x) => !x.taken).map((x) => ({ pos: x.group.position.toArray(), dist: far(x.group.position) })),
+          probe: surf.probe && !surf.probe.taken ? { pos: surf.probe.group.position.toArray(), dist: far(surf.probe.group.position) } : null,
+          geysers: surf.geysers.map((x, i) => ({ i, pos: x.pos.toArray(), dist: far(x.pos), erupting: x.erupting, timer: x.timer })),
+          ship: { pos: this.ship.pos.toArray(), dist: far(this.ship.pos) },
+          places: surf.places.map((x) => ({ id: x.def.id, pos: x.centre.toArray(), dist: far(x.centre) })),
+        };
+      },
+      /** The quest stories here: Tass, Bolt's engine, the gears in the sand, and the lantern walk. */
+      tale: () => {
+        const T = this.tales;
+        return { tass: T.tass?.view() ?? null, engine: T.engine?.view() ?? null, heaps: T.heaps?.view() ?? null, mill: !!T.mill, walk: T.walk?.view() ?? null, saved: structuredClone(this.state.tale), noise: this.noise, night: this.surface?.night ?? 0, cue: document.querySelector('#cue')?.className };
       },
       extra: (on: boolean) => {
         this.extraTime = on;
