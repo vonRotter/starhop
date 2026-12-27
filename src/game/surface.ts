@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Serpent } from './serpent';
 import { Deep } from './deep';
 import { Flock } from './flock';
+import type { Strider } from './strider';
 import { Whale } from './whale';
 import { SongPlace, makeMoon, type SongState } from './mystery';
 import { Party } from './ending';
@@ -314,6 +315,8 @@ export class Surface {
   deep: Deep | null = null;
   /** Bloom's walking hill and its little ones (see flock.ts). */
   flock: Flock | null = null;
+  /** Dune's great stilt-walker, once Pip has told of the probe (see strider.ts). */
+  strider: Strider | null = null;
   /** Lamp plants (Pebble's Glowwood). */
   readonly lamps: Lamp[] = [];
   /** What creatures notice about the astronaut (the game sets it each step). */
@@ -1811,7 +1814,7 @@ export class Surface {
   /** True when a mesa blocks the storm wind for someone standing at p (world point). */
   sheltered(p: THREE.Vector3): boolean {
     const w = this.storm?.windW;
-    if (!w) return true;
+    if (!w || this.strider?.lee(p)) return true;
     const R = this.globe.r;
     const up = this.globe.up(p, _d);
     for (const m of this.mesas) {

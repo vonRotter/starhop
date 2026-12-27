@@ -115,6 +115,20 @@ The simulated players know where everything is and what the
 signals mean, which a person has to find out, so real times will be longer. The next one to look at is Pip 3, the
 probe: still a walk to a marker, though in a sandstorm.
 
+### The lost probe
+
+Pip's third quest was the next weakest: a walk of 120 m to a marker and one press of a button. Now the probe lies on the
+back of Dune's great stilt-walker (`src/game/strider.ts`), in one of four places, and no marker says where. It calls: a
+ring of light runs out from it over the sand, and whoever sees which way the ring runs goes against it. The stilt-walker
+is twelve metres high. With its head up it sees whoever flies and strides off; with its head down in the sand it does not.
+In a sandstorm it lies down, and its back is half as high, with shelter beside it. After 60 seconds of looking without
+seeing it a marker helps. It stays on Dune afterwards, and carries whoever gets up on it.
+
+Simulated players (`tests/strider.mjs`), 8 hunts each, who take a ring's direction up to 10 degrees wrong (the practised) or
+26 (newcomers): found by the rings alone in 11 and 19 seconds, probe in hand after 23 and 35, on one tank of air, 16 of 16.
+Flying up while its head is down took 1.0 and 1.1 flights for each probe; flying while it walks took 12 (4 of 8 ran out of
+air first) and 2.1.
+
 ### Creatures that must be worked out
 
 | Creature | What works | How you first meet it safely |

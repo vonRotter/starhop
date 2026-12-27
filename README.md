@@ -96,6 +96,10 @@ louder you come, and they like company: go round to the far side of them and pus
 nearest one gets you about half. One that has run far is out of breath for a moment, so you can get round it, and one
 driven right out to the edge slips back past you. After 80 seconds the hill calls the rest home itself. With all ten home, flowers grow in its footsteps. You can ride on its back.
 
+**The great stilt-walker.** Pip's lost probe came down on the back of a bird twelve metres high (`src/game/strider.ts`). It calls
+in rings of light that run over the sand from wherever it is. Fly up while the bird has its head down, or when it lies down
+in a storm; when it sees you fly it strides off. It lives on Dune from then on, and you can ride it.
+
 **The river of light.** From wherever you come out into space a river of light runs to the planet you have chosen
 (`src/game/river.ts`), another one each trip. Fly in it and it carries you; keep to its middle and it goes faster and faster,
 from blue to gold. You steer all the way, and it bends. The autopilot flies past it, as slowly as before.
@@ -263,6 +267,7 @@ ride round every planet by practised and newcomer riders (`PROBE=1 node tests/bo
 `tests/whale.mjs` rides the sky whale: when it comes and goes, boarding, staying on, the beat of its breath, flying and coming down, and keeping out of the way.
 `tests/flock.mjs` herds the little ones: where the hill comes, how they run, riding it, and how going round them compares with chasing.
 `tests/deep.mjs` breaks the ice for the glimmer: where it goes, what a landing does, all three holes, and the leap.
+`tests/strider.mjs` hunts for the probe by its rings, and gets up on the stilt-walker's back.
 `tests/river.mjs` flies the river of light between the planets: where it runs, and the trip with it, past it, and without it.
 `tests/comet.mjs` flies with the comet: its way round, getting on, the ice, the ring halfway, the sun, the calm, and letting go.
 `tests/serpent.mjs` rides the sand serpent's wave: when it comes, its way round, catching the wave, the leaps, what it tells you, and keeping out of the way.

@@ -59,6 +59,7 @@ import {
   objectivesOf,
   thanksOf,
 } from './state';
+import { Strider } from './strider';
 import { Engine, Heaps, Mill, Tass, Walk, windLeft, type TaleSees } from './tale';
 import { doneIn, tellIsland } from './island';
 
@@ -69,6 +70,10 @@ const OVERLAYS = ['title', 'pause', 'log', 'dialog', 'options', 'craft', 'ending
 const SENS = [0.5, 0.75, 1, 1.4, 2];
 /** Seconds of air on hostile planets (without / with the air suit). */
 const AIR_SECS = [75, 150];
+/** So near you see that the stilt-walker lies down in the storm. */
+const SEE_LIE = 60;
+/** Seconds of looking for the probe before a marker helps. */
+const PROBE_HELP = 60;
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const _v = new THREE.Vector3();
@@ -935,7 +940,11 @@ export class Game {
           surf.party?.strings(!on || s.tale.guests.length >= GUESTS.length);
         }
       }
-    } else if (surf.def.id === 'dune' && surf.gears.length) T.heaps ??= new Heaps(surf);
+    } else if (surf.def.id === 'dune') {
+      if (surf.gears.length) T.heaps ??= new Heaps(surf);
+      // (where it lives is each game's own, as the giant's song is)
+      if (questActive(s, 'p3') || questDone(s, 'p3')) surf.strider ??= new Strider(surf, s.song.seed);
+    }
   }
 
   /** A landing spot (world point of the ship's centre) near map point (x, z), not inside a rock or tree. */
@@ -1102,6 +1111,7 @@ export class Game {
         this.stepSerpent(dt);
         this.stepDeep(dt);
         this.stepFlock(dt);
+        this.stepStrider(dt);
         this.stepTales(dt);
         this.stepTrials(dt);
         this.stepLap(dt);
@@ -2276,7 +2286,7 @@ export class Game {
     const lvl = surf.waterAt(p.pos);
     const bottom = surf.groundAtP(p.pos, pa);
     const float = lvl !== null ? lvl - SWIM_DEPTH : -Infinity;
-    const back = (surf.whale ?? surf.flock)?.backAt(p.pos, p.onGround ? 0.65 : 1) ?? null; // (a jump that all but makes it scrambles up)
+    const back = (surf.whale ?? surf.flock ?? surf.strider)?.backAt(p.pos, p.onGround ? 0.65 : 1) ?? null; // (a jump that all but makes it scrambles up)
     const ground = Math.max(bottom, float, back ?? -Infinity);
     const wasAir = !p.onGround;
     const wasSwimming = this.swimming;
@@ -2471,7 +2481,7 @@ export class Game {
   private noBoard(): string | null {
     const surf = this.surface!;
     if (this.inCave) return 'boardCave';
-    if (this.aboard) return 'boardWhale';
+    if (this.aboard) return surf.strider ? 'boardStrider' : 'boardWhale';
     const tr = surf.trials.now;
     if (tr && tr.def.id !== 'arches' && tr.def.id !== 'perch') return 'boardTrial';
     return null;
@@ -2992,6 +3002,56 @@ export class Game {
   }
 
   private toldFlock = { see: false, help: false };
+  /** Seconds on foot in search of the probe without having seen it: after a while a marker helps. */
+  private probeFor = 0;
+  private toldStrider = new Set<string>();
+  private probeKnown(): boolean {
+    return !!this.surface?.strider?.seen || this.probeFor > PROBE_HELP;
+  }
+
+  /** Dune's great stilt-walker, with the probe on its back. */
+  private stepStrider(dt: number): void {
+    const surf = this.surface!;
+    const it = surf.strider;
+    if (!it) return;
+    const p = this.player;
+    const foot = this.mode === 'foot';
+    if (!foot) this.aboard = false;
+    const evs = it.update(dt, this.time, { pos: foot ? p.pos : this.ship.pos, foot, flying: foot && !p.onGround && (p.jetting || this.jetFor > 0), aboard: this.aboard, slow: this.extraTime ? 1.7 : 1 });
+    if (this.aboard) {
+      const a = surf.alt(p.pos);
+      p.pos.applyMatrix4(it.moved);
+      if (!p.onGround) surf.globe.setAlt(p.pos, a);
+      this.camera.position.applyMatrix4(it.moved);
+      this.bean.group.position.copy(p.pos);
+      this.carryFrame(p.pos);
+      if (it.backAt(p.pos, 1.2) === null) this.aboard = false;
+    }
+    const hunt = !!surf.probe && !surf.probe.taken;
+    if (hunt && foot && !it.seen) this.probeFor += dt;
+    const once = (key: string, secs: number, icon: string): void => {
+      if (this.toldStrider.has(key)) return;
+      this.toldStrider.add(key);
+      this.hud.toast(`${icon} ${t(key)}`, secs);
+      say(t(key));
+    };
+    for (const e of evs) {
+      const near = clamp(1 - e.dist / 70, 0, 1);
+      if (e.kind === 'step' && near > 0) {
+        sfx.hillStep(near * near);
+        if (e.dist < 12 && foot && !this.aboard) this.shake = Math.max(this.shake, 0.12);
+      } else if (e.kind === 'ring') {
+        sfx.probeCall(clamp(1 - e.dist / 200, 0.15, 1));
+        if (foot) once('probeRing', 6, '📡');
+      } else if (e.kind === 'shies') {
+        sfx.hillCall(Math.max(0.5, near));
+        if (hunt) once('probeShy', 5, '👀');
+      } else if (e.kind === 'seen') once('probeSeen', 5, '📡');
+      else if (e.kind === 'stop' && hunt && it.seen && e.dist < 45) sfx.hillCall(near * 0.7);
+      else if (e.kind === 'lies' && hunt && it.seen && e.dist < SEE_LIE) once('probeLies', 4.5, '🌪');
+    }
+  }
+
 
   /** The hill that walks, and the little ones to bring home. */
   private stepFlock(dt: number): void {
@@ -3344,6 +3404,15 @@ export class Game {
   }
 
   private rush = 0;
+  /** By the stilt-walker: up at it from the ground, and down at its back from over it. */
+  private striderLook(it: Strider): number {
+    const p = this.player;
+    const d = this.surface!.ground(p.pos, it.group.position);
+    if (this.aboard || d > 34 || (!it.seen && !it.free)) return 0;
+    const over = this.surface!.alt(p.pos) - this.surface!.alt(it.top(_v2));
+    return over > 0.5 ? (d < 12 ? -0.7 : 0) : over < -3 ? 0.9 * (1 - THREE.MathUtils.smoothstep(d, 26, 34)) : 0.2;
+  }
+
   /** On the whale: how far the view turns up (1) or down (-1). */
   private glance = 0;
 
@@ -3365,7 +3434,7 @@ export class Game {
     this.rush += (rush - this.rush) * dampFactor(3, dt);
     this.above += (Math.max(surf.serpent?.overhead ?? 0, surf.deep?.overhead ?? 0) - this.above) * dampFactor(4, dt);
     // on the whale: up at the stardust while the breath gathers and carries you, down at its back as you fall
-    const look = !this.aboard || !surf.whale ? 0 : p.onGround ? (surf.whale.countdown(p.pos) !== null ? 1 : 0) : p.vy > 1 ? 1 : -1;
+    const look = surf.strider ? this.striderLook(surf.strider) : !this.aboard || !surf.whale ? 0 : p.onGround ? (surf.whale.countdown(p.pos) !== null ? 1 : 0) : p.vy > 1 ? 1 : -1;
     this.glance += (look - this.glance) * dampFactor(3.5, dt);
     const upward = Math.max(0, this.glance);
     const down = Math.max(0, -this.glance);
@@ -4335,7 +4404,7 @@ export class Game {
         alt = surf.alt(ship.pos) - surf.heightUnder(ship.pos);
         // (not while the clock runs through the seven rings: only the next ring counts then)
         if (!surf.trials.arches?.running) markers.push({ pos: this.padPoint(0, 0, PAD_TOP + 2), label: '🛬', sub: t('landHere'), color: '#ffd23f', target: s.target === surf.def.id });
-        if (surf.probe && !surf.probe.taken) markers.push({ pos: surf.lift(surf.probe.group.position, 2), label: '📡', sub: t('probe'), color: '#ff5d73' });
+        if (surf.probe && !surf.probe.taken && this.probeKnown()) markers.push({ pos: surf.lift(surf.probe.group.position, 2), label: '📡', sub: t('probe'), color: '#ff5d73' });
         for (const m of this.trialMarks()) markers.push(m);
         this.hud.status(this.lander ? `${this.lander.good ? '' : '!'}⬇ ${Math.max(0, this.lander.down).toFixed(1)}   ↔ ${this.lander.side.toFixed(1)} m/s` : this.dents > 0 ? `!💥 ${this.dents}/3` : null);
         if (s.target !== surf.def.id) tgt = `▲ ${t('flyUp')}`;
@@ -4450,7 +4519,7 @@ export class Game {
         const d = pl.stonePos.distanceTo(pp);
         if (d > 4 && d < 60) markers.push({ pos: lift(pl.stonePos, 2.8), label: '🔔', sub: `${Math.round(d)} m`, color: '#7ff6ff' });
       }
-      if (surf.probe && !surf.probe.taken) markers.push({ pos: lift(surf.probe.group.position, 2), label: '📡', sub: `${Math.round(surf.probe.group.position.distanceTo(pp))} m`, color: '#ff5d73', target: true });
+      if (surf.probe && !surf.probe.taken && this.probeKnown()) markers.push({ pos: lift(surf.probe.group.position, 2), label: '📡', sub: `${Math.round(surf.probe.group.position.distanceTo(pp))} m`, color: '#ff5d73', target: true });
       // while the sun disc shines, the way to the Glass Field
       const disc = surf.uses.find((u) => u.kind === 'sundisc' && u.stage > 0 && u.t > 0);
       const glass = disc && surf.places.find((pl) => pl.def.id === 'glassfield');
@@ -4659,7 +4728,16 @@ export class Game {
         } else if (what === 'ship') {
           pos = this.ship.pos.clone();
           dist = 3.6;
-        } else if (what === 'probe') pos = surf.probe?.group.position ?? null;
+        } else if (what === 'probe') {
+          // (up on the stilt-walker's back)
+          const it = surf.strider;
+          if (!it || !surf.probe) return false;
+          this.player.pos.copy(it.top());
+          this.player.vx = this.player.vz = this.player.vy = 0;
+          this.player.onGround = this.aboard = true;
+          this.carryFrame(this.player.pos);
+          return true;
+        }
         else if (what.startsWith('use:')) {
           // stand on the spot for a place's usable thing, facing the place
           const u = surf.uses.find((x) => x.place === what.slice(4));
@@ -5109,6 +5187,9 @@ export class Game {
         d.d.copy(d.way[n]);
         d.state = 'swim';
       },
+      /** The middle of the planet. */
+      centre: () => this.surface?.globe.c.toArray() ?? null,
+      strider: () => (this.surface?.strider ? { ...this.surface.strider.view(), aboard: this.aboard, known: this.probeKnown(), me: this.player.pos.toArray() } : null),
       flock: () => (this.surface?.flock ? { ...this.surface.flock.view(), aboard: this.aboard, done: [...this.state.flock] } : null),
       flockCome: () => this.surface!.flock!.come(this.player.pos),
       /** Straight up, h metres. */

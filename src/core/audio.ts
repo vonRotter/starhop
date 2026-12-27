@@ -196,6 +196,11 @@ export const sfx = {
     tone(80, 0.6, 'sine', 0.05 + 0.2 * near, -40);
   },
   /** The hill that walks: a heavy step, a mild low call, and a sneeze (in, in, and out). */
+  /** The lost probe calls: two short notes, as its ring runs past you. */
+  probeCall: (near = 1) => {
+    tone(1318, 0.09, 'square', 0.02 + 0.08 * near);
+    tone(1760, 0.16, 'square', 0.02 + 0.08 * near, 0, 0.13);
+  },
   hillStep: (near = 1) => tone(58, 0.22, 'sine', 0.05 + 0.2 * near, -18),
   hillCall: (near = 1) => {
     const v = 0.05 + 0.12 * near;

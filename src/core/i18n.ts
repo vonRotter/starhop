@@ -131,8 +131,8 @@ const S: Record<string, [string, string]> = {
     'Brr! Fly til Frost og hent 5 is. Noe is ligger høyt oppe. Bruk jetpakka! Da bygger jeg hyperdrift til deg.',
   ],
   pipQ3: [
-    'My probe got lost on Dune, behind the space storm. Jump there with the hyperdrive and find it!',
-    'Sonden min ble borte på Dyne, bak romstormen. Hopp dit med hyperdrift og finn den!',
+    'My probe got lost on Dune, behind the space storm. Jump there with the hyperdrive. It still calls, in rings of light!',
+    'Sonden min ble borte på Dyne, bak romstormen. Hopp dit med hyperdrift. Den roper ennå, i ringer av lys!',
   ],
   pipBusy: ['You can do it! Look at the quest log.', 'Du klarer det! Se i oppdragsloggen.'],
   pipThanks1: ['Tass! You silly pup! Thank you! Here is your jetpack. Hold jump in the air!', 'Tass! Din tullevalp! Tusen takk! Her er jetpakka. Hold hopp i lufta!'],
@@ -361,6 +361,11 @@ const S: Record<string, [string, string]> = {
   usesIce: ['Paint, upgrades', 'Maling, oppgraderinger'],
   usesFruit: ['Helmet gear, air suit, quests', 'Hjelmutstyr, luftdrakt, oppdrag'],
   probe: ['Probe', 'Sonde'],
+  probeRing: ['The probe is calling! Walk to where the rings come from.', 'Sonden roper! Gå dit ringene kommer fra.'],
+  probeSeen: ['There it is, up on its back!', 'Der er den, oppe på ryggen!'],
+  probeShy: ['It saw you fly! Wait until its head is down.', 'Den så deg fly! Vent til hodet er nede.'],
+  probeLies: ['It lies down in the storm. Now its back is low!', 'Den legger seg i stormen. Nå er ryggen lav!'],
+  boardStrider: ['Not up here!', 'Ikke her oppe!'],
   saved: ['Saved', 'Lagret'],
   paintNebula: ['Nebula', 'Stjernetåke'],
   // places
