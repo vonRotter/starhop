@@ -57,6 +57,11 @@ export class Hud {
     el.textContent = text;
     el.classList.add('on');
     el.classList.toggle('long', text.length > 48);
+    // a narrow window with two quests in the box up on the right: under the box instead of across it
+    el.style.top = '';
+    const box = $('tracker').getBoundingClientRect();
+    const own = el.getBoundingClientRect();
+    if (box.height > 0 && own.right > box.left - 8 && own.top < box.bottom + 6) el.style.top = `${Math.round(box.bottom - this.root.getBoundingClientRect().top + 10)}px`;
     // real time, so a slow computer does not keep it on screen for longer
     this.toastUntil = performance.now() + secs * 1000;
   }

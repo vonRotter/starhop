@@ -250,7 +250,7 @@ export class Game {
   private bot: ((t: number) => BotOut | null | undefined) | null = null;
   private botNow: BotOut | null = null;
   private botWas: BotOut | null = null;
-  private scope: { i: number; dir: THREE.Vector3; fov: number; stick: number } | null = null;
+  private scope: { i: number; dir: THREE.Vector3; fov: number } | null = null;
   private readonly scopeCam = new THREE.PerspectiveCamera(40, 1, 1, 40000);
 
   constructor(container: HTMLElement) {
@@ -3998,7 +3998,7 @@ export class Game {
   /** Steps up to the Stargazer Dome's telescope: the view turns to the star system, starting on Dune. */
   private openScope(): void {
     const from = planetById('pebble').pos;
-    this.scope = { i: 0, dir: this.sightAt(0, new THREE.Vector3()).sub(from).normalize(), fov: 55, stick: 0 };
+    this.scope = { i: 0, dir: this.sightAt(0, new THREE.Vector3()).sub(from).normalize(), fov: 55 };
     this.hud.prompt(null);
     this.hud.scanRing(this.camera, null);
     this.beam.visible = false;
@@ -4056,11 +4056,9 @@ export class Game {
     const sc = this.scope!;
     const i = this.input;
     if (i.pressed('use') || i.pressed('jump')) return this.closeScope();
-    const f = i.readFoot(dt);
-    let step = i.pressed('menuLeft') ? -1 : i.pressed('menuRight') ? 1 : 0;
+    i.readFoot(dt); // (uses up what the mouse moved)
     // A / D: one sight per press (the stick already flicks with menuLeft / menuRight)
-    if (!step && i.device !== 'gamepad' && Math.abs(f.moveX) > 0.6 && Math.abs(sc.stick) <= 0.6) step = Math.sign(f.moveX);
-    sc.stick = f.moveX;
+    const step = i.pressed('menuLeft') || i.pressed('prev') ? -1 : i.pressed('menuRight') || i.pressed('next') ? 1 : 0;
     if (step) {
       sc.i = (sc.i + step + SIGHTS.length) % SIGHTS.length;
       sfx.click();

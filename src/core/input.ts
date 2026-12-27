@@ -43,7 +43,9 @@ export type Action =
   | 'menuUp'
   | 'menuDown'
   | 'menuLeft'
-  | 'menuRight';
+  | 'menuRight'
+  | 'prev'
+  | 'next';
 
 type HoldAction =
   | 'throttleUp'
@@ -124,6 +126,9 @@ const EDGE_KEYS: Record<string, Action[]> = {
   ArrowDown: ['menuDown'],
   ArrowLeft: ['menuLeft'],
   ArrowRight: ['menuRight'],
+  // (A and D also as single presses: a tap shorter than a frame still counts)
+  KeyA: ['prev'],
+  KeyD: ['next'],
   Backspace: ['back'],
 };
 
