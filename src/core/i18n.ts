@@ -33,6 +33,8 @@ const S: Record<string, [string, string]> = {
   resume: ['Play', 'Spill'],
   questLog: ['Quest log', 'Oppdrag'],
   quitTitle: ['To title', 'Til start'],
+  toIsland: ['Back to the island', 'Tilbake til øya'],
+  saveToIsland: ['Save and go back to the island', 'Lagre og dra tilbake til øya'],
   close: ['Close', 'Lukk'],
   ok: ['OK!', 'OK!'],
   yay: ['Yay!', 'Hurra!'],

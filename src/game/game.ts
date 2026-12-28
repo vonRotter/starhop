@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { couch, mountBackButton } from '../couch';
+import { couch } from '../couch';
 import { setGlide, setHum, setMusic, setMusicOn, sfx, unlockAudio, type MusicArea } from '../core/audio';
 import { getLang, onLangChange, setLang, t, type Lang } from '../core/i18n';
 import { Input, type Action, type FlightInput, type FootInput } from '../core/input';
@@ -296,6 +296,9 @@ export class Game {
     });
     const unlock = (): void => unlockAudio();
     window.addEventListener('pointerdown', unlock);
+    window.addEventListener('mousemove', (e) => {
+      if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) this.pointing = true;
+    });
     window.addEventListener('keydown', unlock);
 
     // settings: language and read-aloud
@@ -315,7 +318,7 @@ export class Game {
     onLangChange(() => this.refreshTexts());
     this.wireMenus();
     this.refreshTexts();
-    mountBackButton();
+    this.offerIsland();
     const old = loadState();
     if (old) tellIsland(doneIn(old)); // what an earlier save shows
     this.titleCamera(0);
@@ -489,6 +492,20 @@ export class Game {
     document.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => sfx.click()));
   }
 
+  /** Opened from the island: a way back to it in the title and pause menus. */
+  private offerIsland(): void {
+    for (const id of ['t-island', 'p-island']) {
+      const b = $(id);
+      b.style.display = couch?.back ? '' : 'none';
+      b.addEventListener('click', () => {
+        if (!couch?.back) return;
+        if (this.mode !== 'title') this.save();
+        stopVoice();
+        location.href = couch.back;
+      });
+    }
+  }
+
   private setLanguage(l: Lang): void {
     setLang(l);
     saveSetting('lang', l);
@@ -512,6 +529,8 @@ export class Game {
     $('p-resume').textContent = t('resume');
     $('p-log').textContent = t('questLog');
     $('p-quit').textContent = t('quitTitle');
+    $('t-island').textContent = `🏝️ ${t('toIsland')}`;
+    $('p-island').textContent = `🏝️ ${t('saveToIsland')}`;
     $('log-close').textContent = t('close');
     $('t-options').textContent = `⚙ ${t('options')}`;
     $('p-options').textContent = `⚙ ${t('options')}`;
@@ -574,6 +593,9 @@ export class Game {
   private menuInput(): void {
     const i = this.input;
     const list = this.menuButtons();
+    // something is always chosen, whatever happened to the focus (a click beside the panel, a page redrawn): else A
+    // would do nothing. The browser shows its own mark only after keys, so the choice gets one of ours
+    if (!list.includes(document.activeElement as HTMLButtonElement)) this.focusFirst();
     const cur = list.indexOf(document.activeElement as HTMLButtonElement);
     const move = (d: number): void => {
       const n = list.length;
@@ -596,7 +618,20 @@ export class Game {
     if (i.pressed('back') && this.overlay === 'options') this.closeOptions();
     else if (i.pressed('back') && (this.overlay === 'log' || this.overlay === 'pause' || this.overlay === 'craft')) this.closeOverlay();
     else if (i.pressed('log') && this.overlay === 'log') this.closeOverlay();
+    this.markChoice();
   }
+
+  /** The mark on the chosen button (on the controller and the keys: with the mouse, the pointer shows it). */
+  private markChoice(): void {
+    const on = this.overlay && !this.pointing ? document.activeElement : null;
+    if (on === this.marked) return;
+    this.marked?.classList.remove('focus');
+    this.marked = on;
+    on?.classList.add('focus');
+  }
+  private marked: Element | null = null;
+  /** The mouse moved last (a key or the controller takes over again). */
+  private pointing = false;
 
   private openLog(): void {
     this.showOverlay('log');
@@ -1020,7 +1055,10 @@ export class Game {
     this.time += dt;
     this.simTime += dt * this.substeps;
     this.input.poll();
-    if (this.input.anyKeyPressed) unlockAudio();
+    if (this.input.anyKeyPressed) {
+      unlockAudio();
+      this.pointing = false;
+    }
     // tests may run the simulation faster than real time (several steps per rendered frame)
     for (let k = 0; k < this.substeps; k++) {
       this.step(dt, k === this.substeps - 1);

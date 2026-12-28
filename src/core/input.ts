@@ -175,6 +175,7 @@ export class Input {
   private padAxes: number[] = [0, 0, 0, 0];
   private padTriggers = { lt: 0, rt: 0 };
   private padConnected = false;
+  private padIndex = -1;
   private stickPrev = { x: 0, y: 0 };
   anyKeyPressed = false;
 
@@ -241,13 +242,17 @@ export class Input {
   /** Call once per frame before reading. */
   poll(): void {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    let pad: Gamepad | null = null;
-    for (const p of pads) {
-      if (p && p.connected) {
-        pad = p;
-        break;
-      }
-    }
+    // the one being used now; else the one used last; else one with the standard layout (some keyboards, mice, and
+    // receivers list themselves as a controller too, often first)
+    const all = Array.from(pads).filter((p): p is Gamepad => !!p && p.connected);
+    const pad =
+      all.find((p) => p.mapping === 'standard' && p.buttons.some((b) => b.pressed)) ??
+      all.find((p) => p.index === this.padIndex) ??
+      all.find((p) => p.mapping === 'standard') ??
+      all.find((p) => p.buttons.some((b) => b.pressed)) ??
+      all[0] ??
+      null;
+    if (pad) this.padIndex = pad.index;
     this.padConnected = pad !== null;
     if (!pad) return;
     this.padPrev = this.padButtons;
