@@ -96,6 +96,12 @@ r = await feed('practised', 'stay', 20);
 check(r.t === null && r.fed === 0 && (await tale()).tass.crowded, 'standing over the fruit, he stays away');
 await page.waitForTimeout(300);
 check(/room/i.test(await text('#cue')), 'and the screen says why', await text('#cue'));
+// the game is closed with the fruit lying there: it is in the bag again, not lost
+const bag = (await k.info()).inv.fruit;
+check((await tale()).saved.lying === true, 'the fruit lies in front of him');
+await k.reload();
+await k.play();
+check((await k.info()).inv.fruit === bag + 1 && !(await tale()).saved.lying, 'closed and opened again: the fruit is back in the bag', `${bag} -> ${(await k.info()).inv.fruit}`);
 
 step('Tass: he follows a walk, not a run, and digs something up');
 await go(lost);

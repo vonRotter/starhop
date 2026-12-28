@@ -88,6 +88,8 @@ export interface TaleState {
   /** Star fruit Tass has eaten out of your hand, 0..3, and whether the pup has come aboard your ship. */
   fed: number;
   aboard: boolean;
+  /** A fruit you put down lies in front of him (it goes back in the bag if you leave before he takes it). */
+  lying?: boolean;
   /** Where Bolt's engine was left (map x, z on Bloom), and whether it is back in the ship. */
   engine: [number, number] | null;
   mended: boolean;

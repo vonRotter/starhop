@@ -923,6 +923,12 @@ export class Game {
     const T = this.tales;
     const old = (id: string): boolean => s.tale.old.includes(id);
     if (surf.def.id === 'bloom') {
+      if (s.tale.lying && !T.tass) {
+        // you left (or closed the game) with a fruit lying in front of him: it is back in your bag
+        s.tale.lying = false;
+        s.inv.fruit += 1;
+        this.hud.inventory(s);
+      }
       if (questActive(s, 'p1') && !old('p1') && !s.tale.aboard) T.tass ??= new Tass(surf, s.tale.fed, 'lost');
       if (questDone(s, 'b1') || (questActive(s, 'b1') && !old('b1'))) T.engine ??= new Engine(surf, s.tale.engine, s.tale.mended || questDone(s, 'b1'));
       if (questDone(s, 'b1') && !T.engine!.home) T.engine!.finish();
@@ -3175,6 +3181,7 @@ export class Game {
           tell('tassScared', 2.5, '🐾');
         } else if (e.kind === 'eat') {
           sfx.munch();
+          s.tale.lying = false;
           s.tale.fed = Math.max(s.tale.fed, e.n);
           this.save();
         } else if (e.kind === 'friend') {
@@ -3591,6 +3598,7 @@ export class Game {
       prompt = `${use}${t('pFruit')} ⭐`;
       if (pressed) {
         s.inv.fruit -= 1;
+        s.tale.lying = true;
         this.hud.inventory(s, 'fruit');
         // a step ahead of you, on his side
         const g = surf.globe;
