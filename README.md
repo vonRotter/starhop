@@ -229,7 +229,7 @@ the stick also stops the ship landing by itself.
 ## Couch Party Island
 
 Opened from the island's solo mode as `?profile=<id>&name=<name>&return=<url>&lang=en|no`,
-the game keeps its save per profile and offers a way back to the island in the title and pause menus (`src/couch.ts`).
+the game keeps its save per profile and offers a way back to Couch in the title and pause menus (`src/couch.ts`).
 Opened on its own, it saves in the browser as usual.
 
 The island also hears what you have done here, so it can show it (`src/game/island.ts`): `p.<id>.island.from.starhop`

@@ -1,12 +1,12 @@
 // Link with Couch Party Island (vonrotter.github.io/couch). When this game is opened from the
 // island's solo mode as ?profile=<id>&name=<name>&return=<url>&lang=en|no, saves are kept per
-// profile and the title and pause menus lead back to the island. Opened any other way, nothing changes.
+// profile and the title and pause menus lead back to Couch. Opened any other way, nothing changes.
 
 interface CouchSession { profile: string; name: string; back: string; lang: string }
 
 const SESSION_KEY = 'couch.session';
 
-/** Only send players back to the island's own site (or a local dev server). */
+/** Only send players back to Couch's own site (or a local dev server). */
 function safeBack(url: string | null): string {
   if (!url) return '';
   try {

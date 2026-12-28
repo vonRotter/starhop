@@ -107,7 +107,7 @@ try {
   await page.goto(`${BASE}?profile=test1&name=Ada&return=${encodeURIComponent(BASE)}&lang=en`);
   await page.evaluate(() => localStorage.clear());
   await page.waitForTimeout(1500);
-  if (!(await page.isVisible('#t-island'))) throw new Error('no way back to the island in the title menu');
+  if (!(await page.isVisible('#t-island'))) throw new Error('no way back to Couch in the title menu');
   await snap('title');
   console.log('  fps on the title', await fps());
   await page.click('#t-new');

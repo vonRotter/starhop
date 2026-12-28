@@ -529,8 +529,8 @@ export class Game {
     $('p-resume').textContent = t('resume');
     $('p-log').textContent = t('questLog');
     $('p-quit').textContent = t('quitTitle');
-    $('t-island').textContent = `🏝️ ${t('toIsland')}`;
-    $('p-island').textContent = `🏝️ ${t('saveToIsland')}`;
+    $('t-island').textContent = t('toIsland');
+    $('p-island').textContent = t('saveToIsland');
     $('log-close').textContent = t('close');
     $('t-options').textContent = `⚙ ${t('options')}`;
     $('p-options').textContent = `⚙ ${t('options')}`;

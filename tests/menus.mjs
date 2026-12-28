@@ -1,5 +1,5 @@
 // The menus with a controller only: something is chosen from the start (also after a click beside the panel) and shows
-// it, A picks it, the sticks and the D-pad move, B goes back, and "Back to the island" is in the title and pause menus
+// it, A picks it, the sticks and the D-pad move, B goes back, and "Back to Couch" is in the title and pause menus
 // when the game was opened from the island. A device that only lists itself as a controller does not get in the way.
 import { chromium } from 'playwright';
 import { chromePath } from './chrome.mjs';
